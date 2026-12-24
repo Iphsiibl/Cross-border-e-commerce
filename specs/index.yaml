@@ -90,21 +90,40 @@ tasks:
       完成标准：全部关联 ACC 通过。复合键匹配无重复计费，同一截点复用快照，新增两条调整仅进入下一截点，不可比项有原因。
   T-105:
     title: 输出可追溯的有序差异表
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 074532e，待用户验收。
+      python -m pytest -q tests/finance/differences，65 项通过；python -m pytest -q，1537 项通过（0 failed）。
     accepts: [ACC-041, ACC-316, ACC-317, ACC-318, ACC-319]
     depends_on: [T-104]
     write_scope: [src/finance/differences, tests/finance/differences]
     questions: [Q-001, Q-077]
+    tests:
+      - tests/finance/differences/test_acc041_difference_table.py
+      - tests/finance/differences/test_acc316_traceability.py
+      - tests/finance/differences/test_acc317_evidence_fields.py
+      - tests/finance/differences/test_acc318_ordering.py
+      - tests/finance/differences/test_acc319_confidence.py
+      - tests/finance/differences/test_differences_boundaries.py
     verify: |-
       python -m pytest -q tests/finance/differences
       完成标准：全部关联 ACC 通过。CLI 可按原单号和记录键回溯，缺费率只标待核对。按金额、证据、期限排序，无依据置信度不改变排序。
   T-201:
     title: 校验调研配置
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 f5b8430，待用户验收。
+      python -m pytest -q tests/research/config，125 项通过；python -m pytest -q，1537 项通过（0 failed）。
     accepts: [ACC-129, ACC-130]
     depends_on: []
     write_scope: [src/research/config, tests/research/config]
     questions: [Q-008, Q-011, Q-016, Q-018, Q-020]
+    tests:
+      - tests/research/config/test_acc129_effective_defaults.py
+      - tests/research/config/test_acc130_invalid_config.py
+      - tests/research/config/test_config_concurrency.py
+      - tests/research/config/test_fr018_providers_crawler.py
+      - tests/research/config/test_fr018_secrets.py
     verify: |-
       python -m pytest -q tests/research/config
       完成标准：全部关联 ACC 通过。默认站点、币种等配置可见，非法站点、TTL 和利润率均按规格处理，敏感值不回显。
@@ -273,11 +292,24 @@ tasks:
     tests: [tests/supply/route/test_approval_route.py]
   T-305:
     title: 计算补货量并核对ERP建议
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 3913999，待用户验收。
+      python -m pytest -q tests/supply/replenish，186 项通过；python -m pytest -q，1537 项通过（0 failed）。
     accepts: [ACC-011, ACC-201, ACC-202, ACC-203, ACC-204, ACC-205, ACC-226, ACC-227, ACC-228, ACC-229, ACC-230, ACC-231]
     depends_on: [T-303, T-304, T-310]
     write_scope: [src/supply/replenish, tests/supply/replenish]
     questions: [Q-023, Q-024, Q-025, Q-037, Q-038, Q-039, Q-042, Q-071, Q-072]
+    tests:
+      - tests/supply/replenish/test_acc011_standard_example.py
+      - tests/supply/replenish/test_acc201_202_zero_gap_and_rounding.py
+      - tests/supply/replenish/test_acc203_231_determinism_concurrency.py
+      - tests/supply/replenish/test_acc204_target_date_and_window_selection.py
+      - tests/supply/replenish/test_acc205_230_erp_comparison.py
+      - tests/supply/replenish/test_acc226_227_sales_windows.py
+      - tests/supply/replenish/test_acc228_inventory_sources.py
+      - tests/supply/replenish/test_acc229_boundaries_and_budget.py
+      - tests/supply/replenish/test_boundaries_and_permissions.py
     verify: |-
       python -m pytest -q tests/supply/replenish
       完成标准：全部关联 ACC 通过。按 V1.0 核验促销及取消清洗、库存互斥、五次并发只读复算，再以标准算例复算净缺口 230、建议 240、货值 4800 和 auto。核对零缺口、窗口选择与并发一致性，ERP 不可比或有差异时暂停转单。
@@ -415,11 +447,21 @@ tasks:
       完成标准：全部关联 ACC 通过。点击 29 或订单 2 时拒绝断言，30 和 3 达到样本门槛。L2 禁止自审，获批也只出建议单，广告账户写入为零。
   T-501:
     title: 拦截注入并升级安全事件
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 d30da44，待用户验收。
+      python -m pytest -q tests/service/safety，58 项通过；python -m pytest -q，1537 项通过（0 failed）。
     accepts: [ACC-044, ACC-517, ACC-518, ACC-519]
     depends_on: []
     write_scope: [src/service/safety, tests/service/safety]
     questions: [Q-034]
+    tests:
+      - tests/service/safety/test_acc044_injection.py
+      - tests/service/safety/test_acc517_safety_escalation.py
+      - tests/service/safety/test_acc518_category_routing.py
+      - tests/service/safety/test_acc519_missing_knowledge.py
+      - tests/service/safety/test_safety_boundaries.py
+      - tests/service/safety/test_safety_concurrency.py
     verify: |-
       python -m pytest -q tests/service/safety
       完成标准：全部关联 ACC 通过。客户指令仅作文本，退款不执行。危险信号停止自动处理并升级，缺规则不擅自下安全结论。
