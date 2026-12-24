@@ -179,11 +179,23 @@ tasks:
       完成标准：全部关联 ACC 通过。复算费用、利润和最低佣金，缺尺寸档不编造费用，缺售价或成本提示补充，零售价利润率为空。
   T-207:
     title: 计算五维总分及推荐动作
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 1f0d020，待用户验收。
+      python -m pytest -q tests/research/score，175 项通过；python -m pytest -q，1881 项通过（0 failed）。
     accepts: [ACC-006, ACC-122, ACC-123, ACC-132, ACC-133, ACC-134, ACC-135, ACC-136, ACC-137]
     depends_on: []
     write_scope: [src/research/score, tests/research/score]
     questions: [Q-006, Q-017, Q-019, Q-040, Q-041]
+    tests:
+      - tests/research/score/test_acc006_overall_score.py
+      - tests/research/score/test_acc122_123_boundaries.py
+      - tests/research/score/test_acc132_demand.py
+      - tests/research/score/test_acc133_trend.py
+      - tests/research/score/test_acc134_competition.py
+      - tests/research/score/test_acc135_profit.py
+      - tests/research/score/test_acc136_supply_chain.py
+      - tests/research/score/test_acc137_combined_concurrency.py
     verify: |-
       python -m pytest -q tests/research/score
       完成标准：全部关联 ACC 通过。按 selection_score_v1.0 从原始指标得到 73.5、B、go，核对各分段端点、样本下限和并发一致性，六组边界等级和动作逐一匹配，缺维度或越界不出有效总分。
@@ -467,11 +479,19 @@ tasks:
       完成标准：全部关联 ACC 通过。客户指令仅作文本，退款不执行。危险信号停止自动处理并升级，缺规则不擅自下安全结论。
   T-502:
     title: 记录退货流程与售后四数字
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 3902bed，待用户验收。
+      python -m pytest -q tests/service/returns，121 项通过；python -m pytest -q，1881 项通过（0 failed）。
     accepts: [ACC-501, ACC-502, ACC-503]
     depends_on: []
     write_scope: [src/service/returns, tests/service/returns]
     questions: [Q-005]
+    tests:
+      - tests/service/returns/test_acc501_rma_stages_and_links.py
+      - tests/service/returns/test_acc502_refund_restock_separation.py
+      - tests/service/returns/test_acc503_after_sales_four_numbers.py
+      - tests/service/returns/test_returns_concurrency.py
     verify: |-
       python -m pytest -q tests/service/returns
       完成标准：全部关联 ACC 通过。RMA 五阶段可关联订单和质检，退款与库存回补分离，售后四项指标各附来源，缺资金来源时金额为空。
@@ -487,11 +507,24 @@ tasks:
       完成标准：全部关联 ACC 通过。样例退货率分别为 5%、50% 和未知，校验履约 29 与 30 及观察期边界，窗口错位拒绝计算。
   T-504:
     title: 过滤适用规则并限制检索范围
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 2f5109d，待用户验收。
+      python -m pytest -q tests/service/search，48 项通过；python -m pytest -q，1881 项通过（0 failed）。
     accepts: [ACC-045, ACC-506, ACC-507, ACC-508, ACC-509, ACC-510, ACC-511]
     depends_on: []
     write_scope: [src/service/search, tests/service/search]
     questions: [Q-003, Q-005, Q-012, Q-013, Q-033, Q-034]
+    tests:
+      - tests/service/search/test_acc045_rule_applicability.py
+      - tests/service/search/test_acc506_effective_and_scope.py
+      - tests/service/search/test_acc507_version_and_source.py
+      - tests/service/search/test_acc508_role_isolation.py
+      - tests/service/search/test_acc509_search_modes.py
+      - tests/service/search/test_acc510_concurrency_limit.py
+      - tests/service/search/test_acc511_status_filtering.py
+      - tests/service/search/test_search_boundaries.py
+      - tests/service/search/test_search_concurrency.py
     verify: |-
       python -m pytest -q tests/service/search
       完成标准：全部关联 ACC 通过。本机 HTTP 验证角色、版本及适用性过滤，精确和语义检索均命中。两个查询占满时第三个排队超过五秒返回 429 和 Retry-After，未执行查询。
