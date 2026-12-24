@@ -1,0 +1,35 @@
+{
+  "version": "keyword_suggestions_offline_v1",
+  "site": "US",
+  "source": "Amazon 搜索建议（离线样本）",
+  "data_updated_at": "2026-12-24",
+  "available": true,
+  "seeds": {
+    "pet water fountain": [
+      {"keyword": "pet fountain", "search_volume": 60500, "suggested_cpc": "0.95"},
+      {"keyword": "cat fountain", "search_volume": 49500, "suggested_cpc": "0.90"},
+      {"keyword": "water fountain", "search_volume": 40500, "suggested_cpc": "0.88"},
+      {"keyword": "dog fountain", "search_volume": 27100, "suggested_cpc": "0.82"},
+      {"keyword": "pet water fountain", "search_volume": 33100, "suggested_cpc": "0.78"},
+      {"keyword": "cat water fountain", "search_volume": 22200, "suggested_cpc": "0.72"},
+      {"keyword": "dog water fountain", "search_volume": 18100, "suggested_cpc": "0.68"},
+      {"keyword": "pet water fountain pump", "search_volume": 9900, "suggested_cpc": "0.55"},
+      {"keyword": "pet water fountain filter", "search_volume": 14800, "suggested_cpc": "0.61"},
+      {"keyword": "cat water fountain filter", "search_volume": 8100, "suggested_cpc": "0.52"},
+      {"keyword": "dog water fountain bowl", "search_volume": 5400, "suggested_cpc": "0.47"},
+      {"keyword": "pet water fountain stainless steel", "search_volume": 6600, "suggested_cpc": "0.44"},
+      {"keyword": "pet water fountain filter replacement", "search_volume": 4400, "suggested_cpc": "0.39"},
+      {"keyword": "cat water fountain stainless steel", "search_volume": 3600, "suggested_cpc": "0.37"},
+      {"keyword": "dog water fountain stainless steel", "search_volume": 2400, "suggested_cpc": "0.34"},
+      {"keyword": "pet water fountain with led light", "search_volume": 1900, "suggested_cpc": "0.31"},
+      {"keyword": "pet water fountain automatic sensor", "search_volume": 1600, "suggested_cpc": "0.29"},
+      {"keyword": "cat water fountain replacement filters", "search_volume": 1300, "suggested_cpc": "0.27"},
+      {"keyword": "pet water fountain quiet pump", "search_volume": 1100, "suggested_cpc": "0.25"},
+      {"keyword": "dog water fountain large breed", "search_volume": 880, "suggested_cpc": "0.24"},
+      {"keyword": "pet water fountain for cats and dogs", "search_volume": 2100, "suggested_cpc": "0.33"},
+      {"keyword": "small pet water fountain indoor", "search_volume": 720, "suggested_cpc": "0.22"},
+      {"keyword": "pet water fountain filter cartridge", "search_volume": 1500, "suggested_cpc": "0.28"},
+      {"keyword": "automatic pet water fountain usb", "search_volume": 640, "suggested_cpc": "0.21"}
+    ]
+  }
+}

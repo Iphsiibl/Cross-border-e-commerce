@@ -1,0 +1,93 @@
+{
+  "version": "suppliers_offline_v1",
+  "source": "1688 / Alibaba 离线样本",
+  "data_updated_at": "2026-12-24",
+  "products": {
+    "宠物饮水机": [
+      {
+        "supplier_id": "1688-S001",
+        "name": "义乌清泉宠物用品厂",
+        "platform": "1688",
+        "currency": "CNY",
+        "price": "35.00",
+        "spec": "2L",
+        "unit": "件",
+        "min_order_qty": 50,
+        "store_rating": "4.8",
+        "total_revenue": "120000",
+        "contact_info": "0579-0001",
+        "product_url": "https://detail.1688.com/offer/1001.html"
+      },
+      {
+        "supplier_id": "1688-S002",
+        "name": "广州沁泉宠物用品厂",
+        "platform": "1688",
+        "currency": "CNY",
+        "price": "28.50",
+        "spec": "2L",
+        "unit": "件",
+        "min_order_qty": 100,
+        "store_rating": "4.8",
+        "total_revenue": "120000",
+        "contact_info": "020-0002",
+        "product_url": "https://detail.1688.com/offer/1002.html"
+      },
+      {
+        "supplier_id": "ALI-S001",
+        "name": "Shenzhen Aqua Supply Co.",
+        "platform": "Alibaba",
+        "currency": "USD",
+        "price": "4.20",
+        "spec": "2L",
+        "unit": "件",
+        "min_order_qty": 100,
+        "store_rating": "4.6",
+        "total_revenue": "98000",
+        "contact_info": "+86-755-0001",
+        "product_url": "https://www.alibaba.com/product-detail/1001.html"
+      },
+      {
+        "supplier_id": "1688-S003",
+        "name": "宁波溪水宠物用品厂",
+        "platform": "1688",
+        "currency": "CNY",
+        "price": "42.00",
+        "spec": "2L",
+        "unit": "件",
+        "min_order_qty": 20,
+        "store_rating": "4.8",
+        "total_revenue": "120000",
+        "contact_info": "0579-0001",
+        "product_url": "https://detail.1688.com/offer/1001.html"
+      },
+      {
+        "supplier_id": "ALI-S002",
+        "name": "Foshan Petflow Co.",
+        "platform": "Alibaba",
+        "currency": "USD",
+        "price": "5.10",
+        "spec": "2L",
+        "unit": "件",
+        "min_order_qty": 200,
+        "store_rating": "4.7",
+        "total_revenue": "150000",
+        "contact_info": "+86-757-0002",
+        "product_url": "https://www.alibaba.com/product-detail/1002.html"
+      },
+      {
+        "supplier_id": "1688-S004",
+        "name": "台州泉声宠物用品厂",
+        "platform": "1688",
+        "currency": "CNY",
+        "price": "31.00",
+        "spec": "2L",
+        "unit": "件",
+        "min_order_qty": 50,
+        "store_rating": "4.8",
+        "total_revenue": "120000",
+        "contact_info": "0579-0001",
+        "product_url": "https://detail.1688.com/offer/1001.html"
+      }
+    ]
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "version": "preset_keywords_offline_v1",
+  "label": "预设扩展词",
+  "seeds": {
+    "pet water fountain": [
+      "pet water fountain filter",
+      "pet water fountain pump",
+      "pet water fountain stainless steel",
+      "cat water fountain",
+      "dog water fountain"
+    ]
+  }
+}
