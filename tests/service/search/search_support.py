@@ -35,6 +35,7 @@ def make_rule(rule_id: str, **overrides: Any) -> Rule:
         "effective_to": date(2026, 12, 31),
         "region": REGION,
         "category": CATEGORY,
+        "platform": "A",
         "version": "v1",
         "source": "S-001",
         "text": "",
@@ -163,6 +164,7 @@ def make_service(
         "as_of": AS_OF,
         "region": REGION,
         "category": CATEGORY,
+        "platform": "A",
     }
     values.update(kwargs)
     return KnowledgeSearchService(

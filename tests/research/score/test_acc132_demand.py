@@ -143,3 +143,11 @@ def test_acc132_invalid_sales_value_rejected(bad):
 def test_acc132_wrong_observation_type_rejected():
     with pytest.raises(InvalidScoreInput):
         score_demand(["not-an-observation"], keyword=KEYWORD, site=SITE)
+
+
+def test_review_demand_reports_estimated_units():
+    result = score_demand(demand_sample([800, 1200, 1800, 2200, 5000]),
+                          keyword=KEYWORD, site=SITE)
+    details = result.to_dict()["details"]
+    assert details["estimated"] is True
+    assert details["unit"] == "件"

@@ -18,7 +18,7 @@ def test_acc506_sentinel_or_missing_effective_to_marks_needs_review():
         [sentinel, missing_to, missing_from, valid],
         as_of=AS_OF,
         region=REGION,
-        category=CATEGORY,
+        platform="A", category=CATEGORY,
     )
 
     assert [rule.rule_id for rule in result.available] == ["R-VALID"]
@@ -45,7 +45,7 @@ def test_acc506_eu_rule_for_us_scope_is_filtered_with_reason():
     us_rule = make_rule("R-US", region="US")
 
     result = filter_rules(
-        [eu_rule, us_rule], as_of=AS_OF, region="US", category=CATEGORY
+        [eu_rule, us_rule], as_of=AS_OF, region="US", platform="A", category=CATEGORY
     )
 
     assert [rule.rule_id for rule in result.available] == ["R-US"]
@@ -61,7 +61,7 @@ def test_category_mismatch_is_filtered_with_reason():
     rule = make_rule("R-CHARGER", category="充电器")
 
     result = filter_rules(
-        [rule], as_of=AS_OF, region=REGION, category="服装"
+        [rule], as_of=AS_OF, region=REGION, platform="A", category="服装"
     )
 
     assert result.available == ()
@@ -78,7 +78,7 @@ def test_missing_region_or_category_is_filtered_not_treated_as_global():
     ]
 
     result = filter_rules(
-        rules, as_of=AS_OF, region=REGION, category=CATEGORY
+        rules, as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert result.available == ()
@@ -112,7 +112,7 @@ def test_effective_date_boundaries_are_inclusive_and_expired_or_future_filtered(
         [at_start, at_end, future, expired],
         as_of=date(2026, 9, 20),
         region=REGION,
-        category=CATEGORY,
+        platform="A", category=CATEGORY,
     )
 
     assert [rule.rule_id for rule in result.available] == ["R-START", "R-END"]
@@ -139,7 +139,7 @@ def test_dates_that_cannot_be_strictly_expressed_mark_needs_review():
     ]
 
     result = filter_rules(
-        bad_cases, as_of=AS_OF, region=REGION, category=CATEGORY
+        bad_cases, as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert result.available == ()
@@ -159,8 +159,22 @@ def test_iso_date_strings_are_accepted_and_normalized_as_dates():
     )
 
     assessment = evaluate_rule(
-        rule, as_of=AS_OF, region=REGION, category=CATEGORY
+        rule, as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert assessment.decision is RuleDecision.AVAILABLE
     assert assessment.reasons == ()
+
+
+def test_review_platform_comes_from_trusted_metadata_and_context():
+    from search_support import STUDENT_KEY, make_service, make_slice
+
+    slices = [
+        make_slice("ok", platform="A", text="paid_cents"),
+        make_slice("other", platform="B", text="paid_cents"),
+        make_slice("unknown", platform=None, text="paid_cents"),
+    ]
+    service = make_service(slices, platform="A")
+    result = service.search("paid_cents", api_key=STUDENT_KEY)
+    assert [hit.id for hit in result.hits] == ["ok"]
+    assert result.validation.filtered_count == 2

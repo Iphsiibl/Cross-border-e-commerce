@@ -150,3 +150,15 @@ def test_load_config_does_not_mutate_environment_mapping():
     snapshot = dict(env)
     load_config(env)
     assert env == snapshot
+
+
+def test_review_private_base_url_stays_out_of_repr():
+    config = load_config({"RESEARCH_LLM_BASE_URL": "https://internal.example/model"})
+    assert "internal.example" not in repr(config)
+
+
+def test_review_invalid_private_address_is_not_echoed():
+    with pytest.raises(ConfigError) as caught:
+        load_config({"RESEARCH_LLM_BASE_URL": "invalid internal.example/model"})
+    assert "RESEARCH_LLM_BASE_URL" in str(caught.value)
+    assert "internal.example" not in str(caught.value)

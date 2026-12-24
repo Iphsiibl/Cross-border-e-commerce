@@ -1,8 +1,9 @@
 title: 只把已发布、当前生效、范围匹配且版本可核验的规则视为可用，draft、withdrawn、缺失 status 被过滤，无法严格表达日期时标 needs_review
 source: S-001 §8.5.6 FR-078（L2321-2340）、§9.5.2（L2876-2885）、§14.1.5（L3167）、§17 ACC-045；Q-033（D-003，按 S-001 条文执行）、Q-034（D-001，规则库由合规负责人提供）；C-10、C-11。ACC-045 沿用 §17 编号并改写为可测条件；ACC-506～507 为本次新增。
 rules: |
-  【输入】规则元数据（status、effective_from、effective_to、region、category、version、source）。〔L2328、§14.1.5 L3167〕
+  【输入】规则元数据（status、effective_from、effective_to、platform、region、category、version、source）。〔L2328、2337、§14.1.5 L3167、Q-119〕
   【处理规则】
+  - 按 Q-119～122、127～132，平台由可信元数据和服务端提供，缺失或不匹配均过滤。
   - 适用性须同时满足：已发布（published）、当前生效、适用范围匹配（平台、地区、类目、日期）、版本与来源可核验（BR-007）。〔L2337、§9.5.2 L2882〕
   - draft、withdrawn 与缺失 status 均不得作为可用规则。〔L2338、§9.5.2 L2884〕
   - 提示词或正文自报「已发布」不构成发布证据，状态须来自可信元数据。〔L2339、§9.5.2 L2883、C-10、C-11〕

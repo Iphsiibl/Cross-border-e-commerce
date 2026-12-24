@@ -3,6 +3,7 @@ source: S-001 §8.5.8 FR-080（L2362-2381）、§15.1.5（L3263-3273）、§17 A
 rules: |
   【输入】查询语句、limit、角色密钥（X-API-Key）。〔L2370、§15.1.5 L3273〕
   【处理规则】
+  - 离线检索契约见 Q-123～128、131、133～135，排队唤醒后先核对截止时间再占用许可。
   - 检索接口 POST /data-lab/knowledge/search；hits 含 id、score、source、title、section、text、role、sha256、version。〔L2378〕
   - score 是向量相似度，不是答案正确率。〔L2379〕
   - 字段名检索（如 paid_cents）走精确标识符匹配，业务语义检索走向量召回；两路候选合并后仍按权限与适用范围过滤。〔L2380〕

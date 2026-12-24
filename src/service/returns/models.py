@@ -14,11 +14,11 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 from typing import Any
 
-from finance.precision import MoneyFormatError, money_result, parse_amount
+from finance.precision import Money, MoneyFormatError, money_result, parse_amount
 
 # ---------------------------------------------------------------------------
 # FR-073 RMA 口径常量
@@ -77,13 +77,13 @@ def _require_text(field: str, value: object, error_cls: type[ReturnsError]) -> N
 
 def _parse_non_negative_money(
     value: object, label: str, error_cls: type[ReturnsError]
-) -> Decimal:
+) -> Money:
     """按 ADR-0002 解析金额并拒绝负数；错误消息不回显原始输入。"""
     try:
-        parsed = parse_amount(value).exact  # type: ignore[arg-type]
+        parsed = parse_amount(value)  # type: ignore[arg-type]
     except MoneyFormatError as exc:
         raise error_cls(f"{label}无效：{exc}") from None
-    if parsed < 0:
+    if parsed.exact < 0:
         raise error_cls(f"{label}不能为负")
     return parsed
 
@@ -105,7 +105,7 @@ class RmaStageRecord:
     """一条 RMA 阶段记录；状态只能是完成或待处理。"""
 
     stage: str
-    status: str = STAGE_DONE
+    status: str
 
     def __post_init__(self) -> None:
         if self.stage not in RMA_STAGES:
@@ -122,11 +122,13 @@ class RmaRefundRecord:
 
     amount: MoneyInput
     currency: str
+    money: Money = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         _require_text("refund.currency", self.currency, RmaInputError)
         parsed = _parse_non_negative_money(self.amount, "退款金额", RmaInputError)
-        object.__setattr__(self, "amount", parsed)
+        object.__setattr__(self, "money", parsed)
+        object.__setattr__(self, "amount", parsed.exact)
 
 
 @dataclass(frozen=True)
@@ -306,13 +308,15 @@ class FundingRefund:
 
     amount: MoneyInput
     currency: str
+    money: Money = field(init=False, repr=False)
 
     def __post_init__(self) -> None:
         _require_text("funding.currency", self.currency, AfterSalesInputError)
         parsed = _parse_non_negative_money(
             self.amount, "退款金额", AfterSalesInputError
         )
-        object.__setattr__(self, "amount", parsed)
+        object.__setattr__(self, "money", parsed)
+        object.__setattr__(self, "amount", parsed.exact)
 
 
 @dataclass(frozen=True)

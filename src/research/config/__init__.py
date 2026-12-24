@@ -221,7 +221,7 @@ def _parse_base_url(raw_text: str) -> str:
     except ValueError:
         raise ConfigError(
             ENV_LLM_BASE_URL,
-            f"LLM 基础地址必须为合法的 http 或 https 地址，实际值 {raw_text!r}",
+            "LLM 基础地址必须为合法的 http 或 https 地址",
         ) from None
     if (
         parts.scheme not in {"http", "https"}
@@ -230,7 +230,7 @@ def _parse_base_url(raw_text: str) -> str:
     ):
         raise ConfigError(
             ENV_LLM_BASE_URL,
-            f"LLM 基础地址必须为合法的 http 或 https 地址，实际值 {raw_text!r}",
+            "LLM 基础地址必须为合法的 http 或 https 地址",
         )
     return text
 
@@ -240,7 +240,7 @@ def _parse_key_env_name(raw_text: str) -> str:
     if not _KEY_ENV_PATTERN.fullmatch(text):
         raise ConfigError(
             ENV_LLM_API_KEY_ENV,
-            f"密钥环境变量名只能包含字母、数字和下划线且不能以数字开头，实际值 {raw_text!r}",
+            "密钥环境变量名只能包含字母、数字和下划线且不能以数字开头",
         )
     return text
 
@@ -330,7 +330,7 @@ class ResearchConfig:
     crawler_timeout_seconds: Decimal | None
     llm_provider: LLMProvider
     llm_model: str | None
-    llm_base_url: str | None
+    llm_base_url: str | None = field(repr=False)
     api_key_env: str
     api_key_configured: bool
     _key_reader: Callable[[], str | None] = field(repr=False, compare=False)

@@ -137,7 +137,8 @@ def _collect_rate_evidence(order, settlement) -> tuple[str, ...]:
 def _sort_key(entry: DifferenceEntry, original_index: int):
     deadline_key = (0, entry.deadline) if entry.deadline is not None else (1, "")
     return (
-        -entry.impact_amount,
+        entry.currency,
+        entry.impact_amount.copy_negate(),
         -entry.evidence_completeness,
         deadline_key,
         original_index,
@@ -247,7 +248,7 @@ def build_difference_table(
         if meta is not None and meta.impact_amount is not None:
             impact_amount = meta.impact_amount
         else:
-            impact_amount = abs(row.difference)
+            impact_amount = row.difference.copy_abs()
 
         if meta is not None and meta.evidence_completeness is not None:
             evidence_completeness = meta.evidence_completeness

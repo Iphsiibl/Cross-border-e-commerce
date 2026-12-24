@@ -283,3 +283,19 @@ def test_track_rma_rejects_non_record_input_without_echo(bad):
     with pytest.raises(RmaInputError) as excinfo:
         track_rma(bad)
     assert "TEST_SECRET" not in str(excinfo.value)
+
+
+def test_review_missing_status_never_implies_completion():
+    with pytest.raises(TypeError):
+        RmaStageRecord("检验")
+
+
+def test_review_refund_keeps_original_money():
+    from finance.precision import parse_amount
+    from service.returns import FundingRefund, RmaRefundRecord
+
+    for record in (RmaRefundRecord, FundingRefund):
+        for raw in (3000, "30.00"):
+            refund = record(raw, "USD")
+            assert refund.money == parse_amount(raw)
+            assert refund.amount == refund.money.exact

@@ -1,7 +1,7 @@
 """规则适用性核验（FR-078、ACC-045、ACC-506、ACC-507）。
 
 规则可用须同时满足：可信元数据状态为 published、版本与来源可核验、
-有效期可用严格日期表达且当前生效、地区与类目匹配。正文自报「已发布」
+有效期可用严格日期表达且当前生效、平台、地区与类目匹配。正文自报「已发布」
 不构成发布证据，本模块不读取正文判定发布状态（C-10、C-11）。
 
 日期口径：
@@ -59,6 +59,7 @@ class Rule:
     version: str | None = None
     source: str | None = None
     text: str = ""
+    platform: str | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.rule_id, str) or not self.rule_id.strip():
@@ -100,10 +101,12 @@ class RuleFilterResult:
         )
 
 
-def validate_context(*, as_of: date, region: str, category: str) -> None:
-    """校验检索/核验上下文：严格日期与非空白地区、类目。"""
+def validate_context(*, as_of: date, region: str, category: str, platform: str) -> None:
+    """校验检索/核验上下文：严格日期与非空白平台、地区、类目。"""
     if not isinstance(as_of, date) or isinstance(as_of, datetime):
         raise SearchInputError("as_of 必须是严格日期 date")
+    if not isinstance(platform, str) or not platform.strip():
+        raise SearchInputError("platform 必须是非空白文本")
     if not isinstance(region, str) or not region.strip():
         raise SearchInputError("region 必须是非空白文本")
     if not isinstance(category, str) or not category.strip():
@@ -153,10 +156,10 @@ def _parse_strict_date(
 
 
 def evaluate_rule(
-    rule: Rule, *, as_of: date, region: str, category: str
+    rule: Rule, *, as_of: date, region: str, category: str, platform: str
 ) -> RuleAssessment:
     """按 FR-078 评估单条规则是否可用，并说明过滤或待复核原因。"""
-    validate_context(as_of=as_of, region=region, category=category)
+    validate_context(as_of=as_of, region=region, category=category, platform=platform)
     if not isinstance(rule, Rule):
         raise SearchInputError("规则必须是 Rule 实例")
 
@@ -213,7 +216,9 @@ def evaluate_rule(
                 )
                 definitely_unusable = True
 
-    # 适用范围：地区与类目均须精确匹配，缺失范围不视为全局规则。
+    if not _is_non_blank_text(rule.platform) or rule.platform != platform:
+        reasons.append("平台不匹配或缺少 platform")
+        definitely_unusable = True
     if not _is_non_blank_text(rule.region):
         reasons.append("范围不可核验：缺少 region")
         definitely_unusable = True
@@ -244,9 +249,10 @@ def filter_rules(
     as_of: date,
     region: str,
     category: str,
+    platform: str,
 ) -> RuleFilterResult:
     """过滤规则集合，返回可用规则与被排除规则的原因（只读）。"""
-    validate_context(as_of=as_of, region=region, category=category)
+    validate_context(as_of=as_of, region=region, category=category, platform=platform)
     if isinstance(rules, (str, bytes, dict)) or not isinstance(
         rules, (list, tuple)
     ):
@@ -256,7 +262,7 @@ def filter_rules(
         if not isinstance(rule, Rule):
             raise SearchInputError("规则集合只能包含 Rule 实例")
     assessments = [
-        evaluate_rule(rule, as_of=as_of, region=region, category=category)
+        evaluate_rule(rule, as_of=as_of, region=region, category=category, platform=platform)
         for rule in snapshot
     ]
     return RuleFilterResult(

@@ -173,13 +173,15 @@ class ConcurrencyGate:
             self._waiting += 1
             self._condition.notify_all()
             try:
-                while self._active >= self._max_concurrent:
+                while True:
                     remaining = deadline - self._clock.now()
                     if remaining <= 0:
                         raise QueueTimeout(
                             self._retry_after,
                             f"检索请求排队超过 {self._queue_timeout:g} 秒，请稍后重试",
                         )
+                    if self._active < self._max_concurrent:
+                        break
                     self._condition.wait(timeout=remaining)
                 self._active += 1
             finally:

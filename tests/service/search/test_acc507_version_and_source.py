@@ -15,7 +15,7 @@ def test_acc507_missing_version_or_source_is_unavailable_and_unverifiable():
     ]
 
     result = filter_rules(
-        rules, as_of=AS_OF, region=REGION, category=CATEGORY
+        rules, as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert [rule.rule_id for rule in result.available] == ["R-VALID"]
@@ -43,7 +43,7 @@ def test_acc507_version_and_source_required_even_when_status_published():
     rule = make_rule("R-PUBLISHED-NO-VERSION", status="published", version=None)
 
     result = filter_rules(
-        [rule], as_of=AS_OF, region=REGION, category=CATEGORY
+        [rule], as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert result.available == ()

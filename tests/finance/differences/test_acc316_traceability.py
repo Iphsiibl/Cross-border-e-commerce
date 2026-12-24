@@ -338,3 +338,14 @@ def test_acc316_cli_lookup_text_output(tmp_path):
     assert "ORD-1-S2" in stdout and "SET-1-S2" in stdout
     assert "300.00" in stdout and "280.00" in stdout
     assert "查询参数" in stdout
+
+
+def test_review_stopped_cli_has_no_differences_and_exits_two(tmp_path):
+    payload = _first_batch_payload()
+    payload["settlements"][0]["sign_semantics"] = None
+    completed = _run_cli(tmp_path, payload, "--format", "json")
+    assert completed.returncode == 2
+    data = json.loads(completed.stdout)
+    assert data["status"] == "stopped"
+    assert data["stop_reasons"]
+    assert data["differences"] == []

@@ -123,3 +123,14 @@ def test_invalid_or_missing_budget_stops_budget_conflict(bad_budget):
     assert result.stop_reason is StopReason.BUDGET_CONFLICT
     assert result.message is not None
     assert "预算" in result.message or "货值" in result.message
+
+
+def test_review_budget_compares_unrounded_cargo_value():
+    from decimal import localcontext
+
+    rule = standard_rule(unit_cost="20.00001", budget="4800")
+    with localcontext() as context:
+        context.prec = 5
+        result = calculate_replenishment(make_request(rule=rule))
+    assert result.stop_reason is StopReason.BUDGET_CONFLICT
+    assert result.calculation.cargo_value_cny == Decimal("4800.00240")

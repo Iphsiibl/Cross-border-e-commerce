@@ -169,3 +169,32 @@ def test_explicit_impact_amount_overrides_difference_for_sorting(
     # 差异本身的金额与差额不被影响规模改写。
     assert table.entries[0].difference == Decimal("10")
     assert table.entries[0].impact_amount == Decimal("1000")
+
+
+def test_review_sort_before_rounding(make_order, make_settlement, build_scenario):
+    from decimal import localcontext
+
+    orders = [make_order(f"ORD-{i}", order_no=f"O{i}", expected_amount="0")
+              for i in (1, 2)]
+    settlements = [make_settlement(f"SET-{i}", order_no=f"O{i}", amount=f"100.00{i}")
+                   for i in (1, 2)]
+    with localcontext() as context:
+        context.prec = 4
+        _, _, table = build_scenario(orders, settlements)
+    assert [row.impact_amount for row in table.entries] == [
+        Decimal("100.002"), Decimal("100.001")
+    ]
+
+
+def test_review_currency_groups_do_not_mix_nominal_values(
+    make_order, make_settlement, build_scenario
+):
+    values = [("CNY", "1"), ("USD", "500"), ("CNY", "10")]
+    orders = [make_order(f"R{i}", order_no=f"O{i}", currency=c, expected_amount="0")
+              for i, (c, _) in enumerate(values)]
+    settlements = [make_settlement(f"S{i}", order_no=f"O{i}", currency=c, amount=v)
+                   for i, (c, v) in enumerate(values)]
+    _, _, table = build_scenario(orders, settlements)
+    assert [(e.currency, e.impact_amount) for e in table.entries] == [
+        ("CNY", 10), ("CNY", 1), ("USD", 500)
+    ]

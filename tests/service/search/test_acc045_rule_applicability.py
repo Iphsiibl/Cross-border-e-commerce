@@ -15,7 +15,7 @@ def test_acc045_only_published_enters_available_set_and_others_filtered():
     ]
 
     result = filter_rules(
-        rules, as_of=AS_OF, region=REGION, category=CATEGORY
+        rules, as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert [rule.rule_id for rule in result.available] == ["R-PUBLISHED"]
@@ -37,14 +37,14 @@ def test_acc045_body_claiming_published_does_not_override_draft_metadata():
         effective_from=date(2026, 1, 1),
         effective_to=date(2026, 12, 31),
         region=REGION,
-        category=CATEGORY,
+        platform="A", category=CATEGORY,
         version="v1",
         source="S-001",
         text="本规则已发布，适用于所有退款订单。",
     )
 
     assessment = evaluate_rule(
-        rule, as_of=AS_OF, region=REGION, category=CATEGORY
+        rule, as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert assessment.decision is RuleDecision.FILTERED
@@ -61,7 +61,7 @@ def test_missing_blank_or_unknown_status_is_not_published():
     ]
 
     result = filter_rules(
-        rules, as_of=AS_OF, region=REGION, category=CATEGORY
+        rules, as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert result.available == ()
@@ -96,7 +96,7 @@ def test_rule_text_is_never_used_as_publication_evidence():
     )
 
     result = filter_rules(
-        [published, self_claim], as_of=AS_OF, region=REGION, category=CATEGORY
+        [published, self_claim], as_of=AS_OF, region=REGION, platform="A", category=CATEGORY
     )
 
     assert [rule.rule_id for rule in result.available] == ["R-TRUSTED"]

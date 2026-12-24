@@ -167,6 +167,8 @@ def score_demand(
 
     sample_size = len(selected)
     details = (
+        ("estimated", True),
+        ("unit", "件"),
         ("sample_size", sample_size),
         ("duplicates_ignored", duplicates),
         ("erp_ignored", erp_ignored),

@@ -25,7 +25,7 @@ class KnowledgeSearchService:
 
     角色只由服务端 ``api_keys`` 绑定表解析；``search`` 不接受调用方传入
     的角色参数，JSON 中的 role 字段在入口层被忽略（Q-013、FR-080）。
-    ``as_of``、``region``、``category`` 在构造时固定，避免客户端放宽范围。
+    ``as_of``、``platform``、``region``、``category`` 在构造时固定，避免客户端放宽范围。
     """
 
     def __init__(
@@ -36,12 +36,13 @@ class KnowledgeSearchService:
         as_of: date,
         region: str,
         category: str,
+        platform: str,
         max_limit: int = MAX_LIMIT,
         default_limit: int = DEFAULT_LIMIT,
     ) -> None:
         if not isinstance(index, KnowledgeIndex):
             raise SearchInputError("index 必须是 KnowledgeIndex 实例")
-        validate_context(as_of=as_of, region=region, category=category)
+        validate_context(as_of=as_of, region=region, category=category, platform=platform)
         if (
             isinstance(max_limit, bool)
             or not isinstance(max_limit, int)
@@ -70,6 +71,7 @@ class KnowledgeSearchService:
         self._as_of = as_of
         self._region = region
         self._category = category
+        self._platform = platform
         self._max_limit = max_limit
         self._default_limit = default_limit
 
@@ -102,6 +104,7 @@ class KnowledgeSearchService:
             as_of=self._as_of,
             region=self._region,
             category=self._category,
+            platform=self._platform,
             max_limit=self._max_limit,
             default_limit=self._default_limit,
         )

@@ -212,3 +212,28 @@ def test_gate_timeout_boundary_at_five_seconds_rejects_queued_request():
         for thread in threads:
             thread.join(timeout=5.0)
     assert not errors
+
+
+def test_review_expired_waiter_cannot_take_freed_slot():
+    from concurrent.futures import ThreadPoolExecutor
+    from service.search import ConcurrencyGate
+    from service.search.http import QueueTimeout
+
+    clock = ManualClock()
+    gate = ConcurrencyGate(max_concurrent=1, clock=clock)
+
+    def wait_for_slot():
+        try:
+            with gate.slot():
+                return "executed"
+        except QueueTimeout:
+            return "expired"
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with gate.slot():
+            future = pool.submit(wait_for_slot)
+            assert gate.wait_for_waiting(timeout=3)
+            with gate._condition:
+                clock.advance(5.1)
+        assert future.result(timeout=2) == "expired"
+    assert gate.active_count == 0

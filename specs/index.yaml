@@ -90,14 +90,14 @@ tasks:
       完成标准：全部关联 ACC 通过。复合键匹配无重复计费，同一截点复用快照，新增两条调整仅进入下一截点，不可比项有原因。
   T-105:
     title: 输出可追溯的有序差异表
-    status: IN_REVIEW
+    status: DONE
     evidence: |-
-      2026-12-25 合并提交 074532e，待用户验收。
-      python -m pytest -q tests/finance/differences，65 项通过；python -m pytest -q，1537 项通过（0 failed）。
+      2026-12-25 Codex 受托复核 R-03，关联 ACC 逐项通过。停止态退出码 2、原始精度与分币种排序已验证。
+      python -m pytest -q tests/finance/differences，68 项通过。python -m pytest -q，1892 项通过。
     accepts: [ACC-041, ACC-316, ACC-317, ACC-318, ACC-319]
     depends_on: [T-104]
     write_scope: [src/finance/differences, tests/finance/differences]
-    questions: [Q-001, Q-077]
+    questions: [Q-001, Q-077, Q-088, Q-089, Q-090, Q-091, Q-092, Q-093, Q-094, Q-095, Q-096]
     tests:
       - tests/finance/differences/test_acc041_difference_table.py
       - tests/finance/differences/test_acc316_traceability.py
@@ -110,14 +110,14 @@ tasks:
       完成标准：全部关联 ACC 通过。CLI 可按原单号和记录键回溯，缺费率只标待核对。按金额、证据、期限排序，无依据置信度不改变排序。
   T-201:
     title: 校验调研配置
-    status: IN_REVIEW
+    status: DONE
     evidence: |-
-      2026-12-25 合并提交 f5b8430，待用户验收。
-      python -m pytest -q tests/research/config，125 项通过；python -m pytest -q，1537 项通过（0 failed）。
+      2026-12-25 Codex 受托复核 R-03，关联 ACC 逐项通过。配置校验、内部地址隐藏已验证。
+      python -m pytest -q tests/research/config，127 项通过。python -m pytest -q，1892 项通过。
     accepts: [ACC-129, ACC-130]
     depends_on: []
     write_scope: [src/research/config, tests/research/config]
-    questions: [Q-008, Q-011, Q-016, Q-018, Q-020]
+    questions: [Q-008, Q-011, Q-016, Q-018, Q-020, Q-082, Q-083, Q-084, Q-085, Q-086, Q-087]
     tests:
       - tests/research/config/test_acc129_effective_defaults.py
       - tests/research/config/test_acc130_invalid_config.py
@@ -179,14 +179,14 @@ tasks:
       完成标准：全部关联 ACC 通过。复算费用、利润和最低佣金，缺尺寸档不编造费用，缺售价或成本提示补充，零售价利润率为空。
   T-207:
     title: 计算五维总分及推荐动作
-    status: IN_REVIEW
+    status: DONE
     evidence: |-
-      2026-12-25 合并提交 1f0d020，待用户验收。
-      python -m pytest -q tests/research/score，175 项通过；python -m pytest -q，1881 项通过（0 failed）。
+      2026-12-25 Codex 受托复核 R-03，关联 ACC 逐项通过。需求估算标注及 73.5 B go已验证。
+      python -m pytest -q tests/research/score，176 项通过。python -m pytest -q，1892 项通过。
     accepts: [ACC-006, ACC-122, ACC-123, ACC-132, ACC-133, ACC-134, ACC-135, ACC-136, ACC-137]
     depends_on: []
     write_scope: [src/research/score, tests/research/score]
-    questions: [Q-006, Q-017, Q-019, Q-040, Q-041]
+    questions: [Q-006, Q-017, Q-019, Q-040, Q-041, Q-136, Q-137, Q-138, Q-139, Q-140, Q-141, Q-142, Q-143, Q-144, Q-145, Q-146]
     tests:
       - tests/research/score/test_acc006_overall_score.py
       - tests/research/score/test_acc122_123_boundaries.py
@@ -304,14 +304,14 @@ tasks:
     tests: [tests/supply/route/test_approval_route.py]
   T-305:
     title: 计算补货量并核对ERP建议
-    status: IN_REVIEW
+    status: DONE
     evidence: |-
-      2026-12-25 合并提交 3913999，待用户验收。
-      python -m pytest -q tests/supply/replenish，186 项通过；python -m pytest -q，1537 项通过（0 failed）。
+      2026-12-25 Codex 受托复核 R-03，关联 ACC 逐项通过。预算精度、ERP 授权及五并发复算已验证。
+      python -m pytest -q tests/supply/replenish，187 项通过。python -m pytest -q，1892 项通过。
     accepts: [ACC-011, ACC-201, ACC-202, ACC-203, ACC-204, ACC-205, ACC-226, ACC-227, ACC-228, ACC-229, ACC-230, ACC-231]
     depends_on: [T-303, T-304, T-310]
     write_scope: [src/supply/replenish, tests/supply/replenish]
-    questions: [Q-023, Q-024, Q-025, Q-037, Q-038, Q-039, Q-042, Q-071, Q-072]
+    questions: [Q-023, Q-024, Q-025, Q-037, Q-038, Q-039, Q-042, Q-071, Q-072, Q-103, Q-104, Q-105, Q-106, Q-107]
     tests:
       - tests/supply/replenish/test_acc011_standard_example.py
       - tests/supply/replenish/test_acc201_202_zero_gap_and_rounding.py
@@ -459,14 +459,14 @@ tasks:
       完成标准：全部关联 ACC 通过。点击 29 或订单 2 时拒绝断言，30 和 3 达到样本门槛。L2 禁止自审，获批也只出建议单，广告账户写入为零。
   T-501:
     title: 拦截注入并升级安全事件
-    status: IN_REVIEW
+    status: DONE
     evidence: |-
-      2026-12-25 合并提交 d30da44，待用户验收。
-      python -m pytest -q tests/service/safety，58 项通过；python -m pytest -q，1537 项通过（0 failed）。
+      2026-12-25 Codex 受托复核 R-03，关联 ACC 逐项通过。安全升级及零写入已验证。
+      python -m pytest -q tests/service/safety，58 项通过。python -m pytest -q，1892 项通过。
     accepts: [ACC-044, ACC-517, ACC-518, ACC-519]
     depends_on: []
     write_scope: [src/service/safety, tests/service/safety]
-    questions: [Q-034]
+    questions: [Q-034, Q-097, Q-098, Q-099, Q-100, Q-101, Q-102]
     tests:
       - tests/service/safety/test_acc044_injection.py
       - tests/service/safety/test_acc517_safety_escalation.py
@@ -479,14 +479,14 @@ tasks:
       完成标准：全部关联 ACC 通过。客户指令仅作文本，退款不执行。危险信号停止自动处理并升级，缺规则不擅自下安全结论。
   T-502:
     title: 记录退货流程与售后四数字
-    status: IN_REVIEW
+    status: DONE
     evidence: |-
-      2026-12-25 合并提交 3902bed，待用户验收。
-      python -m pytest -q tests/service/returns，121 项通过；python -m pytest -q，1881 项通过（0 failed）。
+      2026-12-25 Codex 受托复核 R-03，关联 ACC 逐项通过。显式阶段状态及原始退款金额已验证。
+      python -m pytest -q tests/service/returns，123 项通过。python -m pytest -q，1892 项通过。
     accepts: [ACC-501, ACC-502, ACC-503]
     depends_on: []
     write_scope: [src/service/returns, tests/service/returns]
-    questions: [Q-005]
+    questions: [Q-005, Q-108, Q-109, Q-110, Q-111, Q-112, Q-113, Q-114, Q-115, Q-116, Q-117, Q-118]
     tests:
       - tests/service/returns/test_acc501_rma_stages_and_links.py
       - tests/service/returns/test_acc502_refund_restock_separation.py
@@ -507,14 +507,14 @@ tasks:
       完成标准：全部关联 ACC 通过。样例退货率分别为 5%、50% 和未知，校验履约 29 与 30 及观察期边界，窗口错位拒绝计算。
   T-504:
     title: 过滤适用规则并限制检索范围
-    status: IN_REVIEW
+    status: DONE
     evidence: |-
-      2026-12-25 合并提交 2f5109d，待用户验收。
-      python -m pytest -q tests/service/search，48 项通过；python -m pytest -q，1881 项通过（0 failed）。
+      2026-12-25 Codex 受托复核 R-03，关联 ACC 逐项通过。平台隔离与排队超时已验证。
+      python -m pytest -q tests/service/search，50 项通过。python -m pytest -q，1892 项通过。
     accepts: [ACC-045, ACC-506, ACC-507, ACC-508, ACC-509, ACC-510, ACC-511]
     depends_on: []
     write_scope: [src/service/search, tests/service/search]
-    questions: [Q-003, Q-005, Q-012, Q-013, Q-033, Q-034]
+    questions: [Q-003, Q-005, Q-012, Q-013, Q-033, Q-034, Q-119, Q-120, Q-121, Q-122, Q-123, Q-124, Q-125, Q-126, Q-127, Q-128, Q-129, Q-130, Q-131, Q-132, Q-133, Q-134, Q-135]
     tests:
       - tests/service/search/test_acc045_rule_applicability.py
       - tests/service/search/test_acc506_effective_and_scope.py

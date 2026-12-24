@@ -1132,7 +1132,10 @@ def calculate_replenishment(request: ReplenishmentRequest) -> ReplenishmentResul
     unit_cost, cargo_for_stop = _parse_unit_cost(rule.unit_cost)
     cargo_value: Decimal | None = None
     if unit_cost is not None:
-        cargo_value = unit_cost * suggested_qty
+        # 乘积最多占两个因数的有效位数之和，预算与审批均使用未舍入值。
+        quantity = Decimal(suggested_qty)
+        precision = len(unit_cost.as_tuple().digits) + len(quantity.as_tuple().digits)
+        cargo_value = Context(prec=precision).multiply(unit_cost, quantity)
         cargo_for_stop = cargo_value
 
     calculation = ReplenishmentCalculation(

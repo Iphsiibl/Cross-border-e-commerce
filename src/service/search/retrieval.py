@@ -282,6 +282,7 @@ def search_knowledge(
     as_of: date,
     region: str,
     category: str,
+    platform: str,
     max_limit: int = MAX_LIMIT,
     default_limit: int = DEFAULT_LIMIT,
 ) -> SearchResponse:
@@ -292,7 +293,7 @@ def search_knowledge(
         raise SearchInputError("role 必须是 student 或 teacher")
     if not isinstance(query, str) or not query.strip():
         raise SearchInputError("query 必须是非空白文本")
-    validate_context(as_of=as_of, region=region, category=category)
+    validate_context(as_of=as_of, region=region, category=category, platform=platform)
     requested_limit, applied_limit, limit_capped = _normalize_limit(
         limit, max_limit=max_limit, default_limit=default_limit
     )
@@ -337,7 +338,7 @@ def search_knowledge(
         if role == STUDENT_ROLE and slice_item.role != STUDENT_ROLE:
             continue
         assessment = evaluate_rule(
-            slice_item.rule, as_of=as_of, region=region, category=category
+            slice_item.rule, as_of=as_of, region=region, category=category, platform=platform
         )
         if assessment.decision is not RuleDecision.AVAILABLE:
             filtered_count += 1
