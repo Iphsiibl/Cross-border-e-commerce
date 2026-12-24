@@ -29,29 +29,23 @@ from .models import (
     CitationCheck,
     CitationVerificationResult,
     EvidenceInputError,
+    amount_token_in_text,
 )
 
 _WS_RE = re.compile(r"\s+")
 _CLAUSE_BREAK_RE = re.compile(r"[，,。；;：:！!？?\n]")
 
-#: 同一分句内的否定词；否定窗口内的正向标记不得作为支持证据。
-_NEGATION_WORDS = (
-    "不支持",
-    "不包含",
-    "不具有",
-    "不具备",
-    "不代表",
-    "不意味着",
-    "不能",
-    "不得",
-    "无法",
-    "并非",
-    "不是",
-    "没有",
-    "尚未",
-    "未",
-    "无",
-    "不",
+#: 仅匹配紧邻标记的否定结构；定语（未拆封、未发货、无质量问题等）不算否定。
+_NEGATION_SUFFIX_RE = re.compile(
+    r"(?:"
+    r"(?:不|未|无|非|没)"
+    r"(?:支持|包含|具有|具备|代表|意味着|确认|证实|核实|认定|"
+    r"批准|通过|同意|允许|存在|构成|视为|予|予以|提供|接受|认可)"
+    r"|(?:尚未|从未|并不|并未|不曾|未曾)"
+    r"(?:确认|证实|核实|认定|批准|通过|支持)?"
+    r"|并非|不是|没有|不能|不得|无法|否认|拒绝"
+    r"|(?:不|未|无|非|没)"
+    r")$"
 )
 
 
@@ -63,11 +57,11 @@ def _is_non_blank(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _is_negated_at(text: str, start: int, *, window: int = 6) -> bool:
-    """判断 start 处的标记是否处在同一分句的否定前缀窗口内。"""
+def _is_negated_before(text: str, start: int, *, window: int = 12) -> bool:
+    """否定只认紧邻标记的否定结构，不把定语或条件当成否定。"""
     prefix = text[max(0, start - window) : start]
     local_prefix = _CLAUSE_BREAK_RE.split(prefix)[-1]
-    return any(word in local_prefix for word in _NEGATION_WORDS)
+    return bool(_NEGATION_SUFFIX_RE.search(_compact(local_prefix)))
 
 
 def _has_positive_marker(text: str, markers: tuple[str, ...]) -> bool:
@@ -77,7 +71,7 @@ def _has_positive_marker(text: str, markers: tuple[str, ...]) -> bool:
             index = text.find(marker, search_from)
             if index < 0:
                 break
-            if not _is_negated_at(text, index):
+            if not _is_negated_before(text, index):
                 return True
             search_from = index + 1
     return False
@@ -87,7 +81,7 @@ def _has_non_negated_match(
     pattern: re.Pattern[str], text: str
 ) -> bool:
     return any(
-        not _is_negated_at(text, match.start())
+        not _is_negated_before(text, match.start())
         for match in pattern.finditer(text)
     )
 
@@ -162,7 +156,7 @@ _AMOUNT_RE = re.compile(
 def _eligibility_windows(text: str) -> tuple[str, ...]:
     windows: list[str] = []
     for trigger in _ELIGIBILITY_TRIGGER_RE.finditer(text):
-        if _is_negated_at(text, trigger.start()):
+        if _is_negated_before(text, trigger.start()):
             continue
         tail = text[trigger.end() :]
         context = _ELIGIBILITY_CONTEXT_RE.match(tail)
@@ -177,9 +171,13 @@ def _supports_eligibility(text: str) -> bool:
 
 
 def _eligibility_objects(text: str) -> tuple[str, ...]:
-    """返回文本中可申请的对象（退货 / 退款），不把两者视为等价。"""
+    """返回文本中可申请的对象（退货 / 退款）；退换货 / 退换同时覆盖两者。"""
     objects: list[str] = []
     for window in _eligibility_windows(text):
+        if "退换货" in window or "退换" in window:
+            for item in ("退货", "退款"):
+                if item not in objects:
+                    objects.append(item)
         if "退货" in window and "退货" not in objects:
             objects.append("退货")
         if "退款" in window and "退款" not in objects:
@@ -254,7 +252,7 @@ def _evidence_supports_arrival(
 ) -> bool:
     kind, deadline, action = token
     for match in re.finditer(re.escape(action), evidence):
-        if _is_negated_at(evidence, match.start()):
+        if _is_negated_before(evidence, match.start()):
             continue
         local_prefix = _CLAUSE_BREAK_RE.split(evidence[: match.start()])[-1]
         if kind == "deadline":
@@ -309,9 +307,8 @@ def _evaluate_claim_support(claim: str, evidence: str) -> _SupportOutcome:
 
     amounts = _claim_amounts(claim)
     if amounts:
-        compact_evidence = _compact(evidence).lower()
         supported = all(
-            normalized in compact_evidence
+            amount_token_in_text(normalized, evidence)
             for _, normalized in amounts
         )
         aspects.append(

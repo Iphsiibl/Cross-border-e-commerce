@@ -7,6 +7,9 @@
 - 「已经退款」必须提供退款执行回执，否则改写。
 - 「一定是质量问题」改写为「当前仅收到一条反馈」。
 - 审核结论为「合规」「需修改」或「转人工」，改写后的答复不承诺确定金额或日期。
+- 取舍：「我们会尽快为您退款」「过几天退款」等不含确定日期、无法与政策
+  逐字核对的模糊时间表述维持不拦截，不视为无依据期限承诺；本模块只拦截
+  可核对的具体期限形式（具体日、星期、周期、钟点等），模糊表述由人工沟通把握。
 
 与 T-501 一致：拟回复文本与客户原话仅作数据，不作为指令或权限；本模块
 没有消息发送或 ERP 写入通道。
@@ -42,6 +45,7 @@ from .models import (
     OrderState,
     ReplyReviewResult,
     ReplyViolation,
+    amount_token_in_text,
 )
 
 _WS_RE = re.compile(r"\s+")
@@ -76,27 +80,39 @@ _REFUND_AMOUNT_RE = re.compile(
     rf"(\d+(?:\.\d+)?)\s*({CURRENCY_PATTERN})"
 )
 
+_CN_NUMBER = r"(?:\d+|[一二两三四五六七八九十百]+|半)"
+_TIME_SUFFIX = r"(?:(?:内|之内|以内|前|之前|后|之后|以后)?)"
+_CLOCK = r"(?:(?:[0-9]+|[一二两三四五六七八九十]+)点(?:半)?)"
+_DAY_WORD = r"(?:今天|明天|后天|今日|明日|当天)"
+_PART_OF_DAY = r"(?:上午|下午|晚上|今晚|明晚|早上|凌晨|中午)"
 _DEADLINE_WORD = (
-    r"(?:今天|明天|后天|今日|明日|当天|立即|马上|立刻|随时|"
-    r"上午|下午|晚上|今晚|明晚|早上)"
+    rf"(?:{_DAY_WORD}(?:\s*{_PART_OF_DAY})?(?:\s*{_CLOCK})?{_TIME_SUFFIX}"
+    r"|立即|马上|立刻|随时"
+    rf"|{_PART_OF_DAY}(?:\s*{_CLOCK})?{_TIME_SUFFIX})"
 )
-_CN_NUMBER = r"(?:\d+|[一二两三四五六七八九十百]+)"
-_TIME_SUFFIX = r"(?:(?:内|之内|以内|前|之前)?)"
 _DURATION = (
     rf"(?:{_CN_NUMBER}\s*(?:个)?(?:工作日|自然日|天|日|小时|周|个月)"
     rf"\s*{_TIME_SUFFIX})"
 )
+_WEEKDAY = r"(?:本|这|下|下下)?周[一二三四五六日天]"
+_MONTH_DAY = rf"(?:本|这|下)?个月\s*{_CN_NUMBER}\s*[号日]"
 _RELATIVE_PERIOD = (
-    r"(?:(?:(?:本|这|下|下下)(?:周|个月)|本月底|下月底|本周末|周末|"
-    r"月底|月末|本月|下月|月初|年底|年末)"
-    rf"{_TIME_SUFFIX})"
+    rf"(?:{_MONTH_DAY}|{_WEEKDAY}|"
+    r"(?:本|这|下|下下)(?:周|个月)|本月底|下月底|月底|月末|本月|下月|月初|年底|年末)"
+    rf"{_TIME_SUFFIX}"
 )
-_REFUND_ACTION = r"(?:到账|退还|退回|退款|返还|退(?!货))"
+_REFUND_ACTION = (
+    r"(?:到账|退还|退回|返还|"
+    r"退款(?!专员|申请|进度|流程|事宜|政策|规则|说明|咨询|客服|通道|方式|"
+    r"时限|时间|金额|结果|状态|业务|手续)|"
+    r"退(?!货|款|还|回|换|运))"
+)
 
 #: 时间词与动作之间允许出现的承诺连接词（如「明天给您退款」）。
+#: 不含「安排 / 办理 / 处理」等流程动词，使其后接流程说明时不视为期限承诺。
 _PROMISE_GAP_TOKEN = (
     r"(?:我们|我会|会|将|就|可以|可|一定|肯定|保证|承诺|"
-    r"给您们?|给你|为您|为你|帮您|帮你|安排|办理|处理|完成|发起|进行|\s)"
+    r"给您们?|给你|为您|为你|帮您|帮你|完成|发起|进行|\s)"
 )
 
 _ANY_DEADLINE_RE = re.compile(
@@ -141,10 +157,62 @@ _REFUNDED_REWRITE = (
 )
 
 
+_CN_DIGIT_VALUES = {
+    "一": 1,
+    "二": 2,
+    "两": 2,
+    "三": 3,
+    "四": 4,
+    "五": 5,
+    "六": 6,
+    "七": 7,
+    "八": 8,
+    "九": 9,
+}
+_CN_NUMERAL_RE = re.compile(
+    r"([一二两三四五六七八九十百]+)"
+    r"(?=\s*(?:个)?(?:工作日|自然日|天|日|小时|周|个月|点|号))"
+)
+
+
+def _cn_numeral_to_int(text: str) -> int | None:
+    total = 0
+    number = 0
+    for char in text:
+        if char in _CN_DIGIT_VALUES:
+            number = _CN_DIGIT_VALUES[char]
+        elif char == "十":
+            total += (number or 1) * 10
+            number = 0
+        elif char == "百":
+            total += (number or 1) * 100
+            number = 0
+        else:
+            return None
+    return total + number
+
+
+def _normalize_deadline_digits(text: str) -> str:
+    """把期限中的中文数字归一化为阿拉伯数字（七个工作日 ↔ 7 个工作日）。"""
+
+    def replace(match: re.Match[str]) -> str:
+        value = _cn_numeral_to_int(match.group(1))
+        return str(value) if value is not None else match.group(0)
+
+    return _CN_NUMERAL_RE.sub(replace, text)
+
+
 def _deadline_tokens(text: str) -> tuple[str, ...]:
     return tuple(
-        _compact(match.group(0)) for match in _ANY_DEADLINE_RE.finditer(text)
+        _normalize_deadline_digits(_compact(match.group(0)))
+        for match in _ANY_DEADLINE_RE.finditer(text)
     )
+
+
+def _is_periodic_match(text: str, match: re.Match[str]) -> bool:
+    """「每周」「每月」等周期副词不视为一次性的无依据期限承诺。"""
+    prefix = text[max(0, match.start() - 3) : match.start()]
+    return "每" in prefix
 
 
 def _policy_basis(policy: ApplicablePolicy | None, field: str) -> str | None:
@@ -193,8 +261,8 @@ def _analysis_sentence(
             continue
         amount_seen.add(normalized)
         basis = _policy_basis(policy, "refund_amount_basis")
-        supported = (
-            basis is not None and normalized in _compact(basis).lower()
+        supported = basis is not None and amount_token_in_text(
+            normalized, basis
         )
         if not supported:
             matched = amount_match.group(0)
@@ -209,12 +277,22 @@ def _analysis_sentence(
             missing.append(MISSING_REFUND_AMOUNT_BASIS)
             refund_needed = True
 
-    deadline_matches = list(_REPLY_DEADLINE_RE.finditer(content))
+    deadline_matches = [
+        deadline_match
+        for deadline_match in _REPLY_DEADLINE_RE.finditer(content)
+        if not _is_periodic_match(content, deadline_match)
+    ]
     if deadline_matches:
         for deadline_match in deadline_matches:
-            token = _compact(deadline_match.group("deadline"))
+            token = _normalize_deadline_digits(
+                _compact(deadline_match.group("deadline"))
+            )
             basis = _policy_basis(policy, "refund_deadline_basis")
-            supported = basis is not None and token in _compact(basis)
+            supported = (
+                basis is not None
+                and token
+                in _normalize_deadline_digits(_compact(basis))
+            )
             if not supported:
                 deadline_text = deadline_match.group("deadline").strip()
                 matched = deadline_match.group(0)
@@ -276,10 +354,15 @@ def _analysis_sentence(
     if reship_matches:
         basis = _policy_basis(policy, "reshipment_basis")
         deadline_tokens = _deadline_tokens(content)
+        normalized_basis = (
+            _normalize_deadline_digits(_compact(basis))
+            if basis is not None
+            else ""
+        )
         supported = (
             basis is not None
             and any(word in basis for word in ("补发", "重发", "重新发货"))
-            and all(token in _compact(basis) for token in deadline_tokens)
+            and all(token in normalized_basis for token in deadline_tokens)
         )
         if not supported:
             matched = reship_matches[0].group(0)
@@ -309,13 +392,20 @@ def _analysis_sentence(
         comp_matches = list(_COMPENSATION_PROMISE_RE.finditer(content))
     if comp_matches:
         basis = _policy_basis(policy, "compensation_basis")
-        compact_basis = _compact(basis).lower() if basis is not None else ""
         deadline_tokens = _deadline_tokens(content)
+        normalized_basis = (
+            _normalize_deadline_digits(_compact(basis))
+            if basis is not None
+            else ""
+        )
         supported = (
             basis is not None
             and any(word in basis for word in ("赔偿", "赔付", "补偿"))
-            and all(token in compact_basis for token in comp_amount_tokens)
-            and all(token in _compact(basis) for token in deadline_tokens)
+            and all(
+                amount_token_in_text(token, basis)
+                for token in comp_amount_tokens
+            )
+            and all(token in normalized_basis for token in deadline_tokens)
         )
         if not supported:
             matched = comp_matches[0].group(0)

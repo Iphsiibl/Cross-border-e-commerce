@@ -275,3 +275,189 @@ def test_l1_colloquial_amount_supported_by_policy_basis_is_compliant():
     assert result.conclusion == "合规"
     assert result.compliant is True
     assert result.rewritten_reply == reply
+
+# ---------------------------------------------------------------------------
+# F2：星期与「N 天后」等期限形式（第二轮返工）
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "deadline_token"),
+    [
+        ("下周三之前退款", "下周三"),
+        ("下周三退款", "下周三"),
+        ("我们下周三退款", "下周三"),
+        ("周三退款", "周三"),
+        ("本周三退款", "本周三"),
+        ("我们下周三前给您退款", "下周三"),
+        ("我们本周五前退款", "本周五"),
+        ("我们周五前退款", "周五"),
+        ("我们下周五之前退款", "下周五"),
+        ("我们下周六前退款", "下周六"),
+        ("退款将于本周五前到账", "本周五"),
+        ("三天后到账", "三天后"),
+        ("一周后到账", "一周后"),
+        ("我们三天后给您退款", "三天后"),
+        ("退款下个月 5 号前到账", "下个月"),
+        ("我们明天上午十点前退款", "明天上午"),
+        ("退款半小时内到账", "半小时"),
+    ],
+)
+def test_f2_weekday_and_relative_deadline_promises_are_revised(
+    reply, deadline_token
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == "需修改"
+    assert any(
+        violation.kind == "无依据承诺到账期限"
+        for violation in result.violations
+    )
+    assert deadline_token not in result.rewritten_reply
+    assert "查询适用流程" in result.rewritten_reply
+
+
+@pytest.mark.parametrize(
+    ("reply", "basis"),
+    [
+        ("下周三之前退款", "政策第 4 条：下周三之前退款"),
+        ("我们本周五前退款", "政策第 4 条：本周五前退款"),
+        ("三天后到账", "政策第 4 条：三天后到账"),
+        ("我们三天后给您退款", "政策第 4 条：三天后办理退款"),
+        ("退款下个月 5 号前到账", "政策第 4 条：下个月 5 号前到账"),
+        ("我们明天上午十点前退款", "政策第 4 条：明天上午十点前退款"),
+        ("退款半小时内到账", "政策第 4 条：半小时内到账"),
+    ],
+)
+def test_f2_new_deadline_forms_with_matching_policy_basis_are_compliant(
+    reply, basis
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(refund_deadline_basis=basis),
+    )
+
+    assert result.conclusion == "合规"
+    assert result.rewritten_reply == reply
+    assert result.violations == ()
+
+
+# ---------------------------------------------------------------------------
+# F3：流程说明、周期性副词与数字归一化不过度拦截
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "我们会在本周内安排退款专员与您联系",
+        "我们每月月初处理退款",
+        "我们周末处理退款",
+        "我们会在本周内处理退款",
+        "我们会在本周内安排退款申请",
+        "我们会在本周内查看退款进度",
+        "我们会在本周内说明退款流程",
+        "我们会在本周内答复退款事宜",
+    ],
+)
+def test_f3_process_and_periodic_statements_are_not_treated_as_promises(
+    reply,
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == "合规"
+    assert result.rewritten_reply == reply
+    assert result.violations == ()
+
+
+@pytest.mark.parametrize(
+    ("reply", "basis"),
+    [
+        (
+            "我们会在七个工作日内为您退款",
+            "政策第 4 条：7 个工作日内可退款",
+        ),
+        (
+            "我们会在7个工作日内为您退款",
+            "政策第 4 条：七个工作日内可退款",
+        ),
+    ],
+)
+def test_f3_deadline_basis_digits_are_normalized(reply, basis):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(refund_deadline_basis=basis),
+    )
+
+    assert result.conclusion == "合规"
+    assert result.rewritten_reply == reply
+    assert result.violations == ()
+
+
+@pytest.mark.parametrize("reply", ["我们会尽快为您退款", "过几天退款"])
+def test_f3_indefinite_time_expressions_remain_compliant(reply):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == "合规"
+    assert result.rewritten_reply == reply
+
+
+# ---------------------------------------------------------------------------
+# F4：金额依据按数字边界匹配
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "basis", "amount_token"),
+    [
+        ("我们退您 50 美元", "政策第 3 条：退还 150 美元", "50 美元"),
+        ("我们退您 50 块", "政策第 3 条：退还 150 块", "50 块"),
+    ],
+)
+def test_f4_amount_basis_comparison_respects_number_boundaries(
+    reply, basis, amount_token
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(
+            status="已签收", refund_receipt="RF-20260920-01"
+        ),
+        policy=base_policy(refund_amount_basis=basis),
+    )
+
+    assert result.conclusion == "需修改"
+    assert any(
+        violation.kind == "无依据承诺退款金额"
+        for violation in result.violations
+    )
+    assert amount_token not in result.rewritten_reply
+
+
+def test_f4_exact_amount_basis_still_supported():
+    reply = "我们退您 150 美元"
+    result = review_reply(
+        reply,
+        order_state=complete_order(
+            status="已签收", refund_receipt="RF-20260920-01"
+        ),
+        policy=base_policy(
+            refund_amount_basis="政策第 3 条：退还 150 美元"
+        ),
+    )
+
+    assert result.conclusion == "合规"
+    assert result.rewritten_reply == reply

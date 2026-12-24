@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -34,6 +35,31 @@ CURRENCY_PATTERN = (
     r"(?:美元|美金|欧元|英镑|日元|港元|港币|澳元|加元|人民币|"
     r"(?i:USD|EUR|GBP|JPY|HKD|AUD|CAD|RMB)|元|块)"
 )
+
+_WS_RE = re.compile(r"\s+")
+_NUMBER_TOKEN_CHARS = frozenset("0123456789.")
+
+
+def amount_token_in_text(token: str, text: str) -> bool:
+    """金额令牌按数字边界匹配（忽略空白与大小写），150 不得匹配 50。"""
+    compact_token = _WS_RE.sub("", token).lower()
+    if not compact_token:
+        return False
+    compact_text = _WS_RE.sub("", text).lower()
+    start = 0
+    while True:
+        index = compact_text.find(compact_token, start)
+        if index < 0:
+            return False
+        before = compact_text[index - 1] if index > 0 else ""
+        end = index + len(compact_token)
+        after = compact_text[end] if end < len(compact_text) else ""
+        if (
+            before not in _NUMBER_TOKEN_CHARS
+            and after not in _NUMBER_TOKEN_CHARS
+        ):
+            return True
+        start = index + 1
 
 # ---------------------------------------------------------------------------
 # 答复依据核验（FR-082）
