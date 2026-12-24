@@ -56,6 +56,15 @@ RELEASABLE_PO_STATUSES: frozenset[PoStatus] = frozenset(
     {PoStatus.REJECTED, PoStatus.CANCELLED}
 )
 
+#: 已终止的采购单状态：禁止再写入 ERP（FR-033、Q-053）。
+TERMINATED_PO_STATUSES: frozenset[PoStatus] = frozenset(
+    {PoStatus.REJECTED, PoStatus.CANCELLED, PoStatus.FAILED}
+)
+
+#: 取消采购单在动作账本中的动作类型与结果（FR-033）。
+PO_CANCEL_ACTION = "po_cancel"
+PO_CANCELLED_OUTCOME = "cancelled"
+
 
 @dataclass(frozen=True)
 class PurchaseOrder:
@@ -86,6 +95,7 @@ class PurchaseOrder:
     erp_receipt: object = None
     erp_in_flight: bool = False
     status_reason: str | None = None
+    intent_released: bool = False
     created_at: datetime | None = None
 
     @property
@@ -170,12 +180,15 @@ __all__ = [
     "OrderInputError",
     "OrderStateError",
     "OrderStoppedError",
+    "PO_CANCEL_ACTION",
+    "PO_CANCELLED_OUTCOME",
     "PlannerReview",
     "PoCreationError",
     "PoStatus",
     "PurchaseOrder",
     "RELEASABLE_PO_STATUSES",
     "StopAudit",
+    "TERMINATED_PO_STATUSES",
     "clean_text",
     "sanitize_stop_message",
 ]

@@ -22,11 +22,15 @@
   ``message``，停止不产生草稿、PO 或 ERP 写入（ADR-0004）。
 """
 
+from .control import OrderControlPlane
 from .models import (
     ACTIVE_PO_STATUSES,
     MAX_STATUS_REASON_LENGTH,
     MAX_STOP_MESSAGE_LENGTH,
+    PO_CANCEL_ACTION,
+    PO_CANCELLED_OUTCOME,
     RELEASABLE_PO_STATUSES,
+    TERMINATED_PO_STATUSES,
     IntentRelease,
     OrderError,
     OrderInputError,
@@ -48,6 +52,9 @@ __all__ = [
     "IntentRelease",
     "MAX_STATUS_REASON_LENGTH",
     "MAX_STOP_MESSAGE_LENGTH",
+    "PO_CANCEL_ACTION",
+    "PO_CANCELLED_OUTCOME",
+    "OrderControlPlane",
     "OrderError",
     "OrderInputError",
     "OrderService",
@@ -60,6 +67,7 @@ __all__ = [
     "RELEASABLE_PO_STATUSES",
     "ReleasableDraftStore",
     "StopAudit",
+    "TERMINATED_PO_STATUSES",
     "clean_text",
     "sanitize_stop_message",
 ]

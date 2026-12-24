@@ -48,9 +48,10 @@ OBSERVATION = date(2026, 9, 20)
 
 def make_service(*, registry=None, clock=None):
     registry = registry if registry is not None else make_registry()
-    control = make_control(registry, clock=clock or stepping_clock())
-    service = OrderService(erp_registry=registry, control=control, clock=clock)
-    return service, control
+    service = OrderService(
+        erp_registry=registry, clock=clock or stepping_clock()
+    )
+    return service, service.control
 
 
 def submit_draft(service: OrderService, *, key: str = "K1", qty: int = QTY):
@@ -198,6 +199,7 @@ def test_high_value_po_gets_multi_approval_chain_and_stays_pending():
         PLANNER,
         supplier_id=SUPPLIER_B,
         unit_price=Decimal("500001"),
+        draft_supplier_id=SUPPLIER_B,
     )
 
     assert po.total == Decimal("500001")
@@ -350,7 +352,11 @@ def test_buyer_can_create_po_per_run_capability():
     draft = submit_draft(service)
 
     po = service.create_po(
-        draft, BUYER, supplier_id=SUPPLIER_B, unit_price=Decimal("20")
+        draft,
+        BUYER,
+        supplier_id=SUPPLIER_B,
+        unit_price=Decimal("20"),
+        draft_supplier_id=SUPPLIER_B,
     )
 
     assert po.status is PoStatus.PENDING_APPROVAL
@@ -454,6 +460,14 @@ def test_q074_approval_carries_po_scope_and_control_binds_erp_registry():
         "approval_approve",
         "erp_write",
     ]
+    # 可观测写入计数随实际模拟写入递增；重复执行被拒绝且计数不变。
+    assert service.erp_writes == 1
+    from supply.approval import ApprovalStateError
+
+    with pytest.raises(ApprovalStateError):
+        control.execute(po.approval_id, PLANNER, erp_writer=erp.write)
+    assert len(erp.writes) == 1
+    assert service.erp_writes == 1
 
 
 def test_q074_execution_without_erp_write_interface_denied_no_write():
@@ -474,6 +488,7 @@ def test_q074_execution_without_erp_write_interface_denied_no_write():
         control.execute(po.approval_id, PLANNER_TWO, erp_writer=erp.write)
 
     assert erp.writes == []
+    assert service.erp_writes == 0
     assert control.records == before
     assert control.get_approval(po.approval_id).state is ApprovalState.APPROVED
 

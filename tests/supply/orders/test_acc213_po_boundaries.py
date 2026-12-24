@@ -52,6 +52,7 @@ from order_support import (
     SUPPLIER_B,
     SUPPLIER_C,
     VIEWER,
+    SimulatedErp,
     make_control,
     make_registry,
     stepping_clock,
@@ -60,13 +61,11 @@ from order_support import (
 OBSERVATION = date(2026, 9, 20)
 
 
-def make_service(registry=None, control=None, clock=None):
+def make_service(registry=None, clock=None):
     registry = registry if registry is not None else make_registry()
     clock = clock or stepping_clock()
-    if control is None:
-        control = make_control(registry, clock=clock)
-    service = OrderService(erp_registry=registry, control=control, clock=clock)
-    return service, control
+    service = OrderService(erp_registry=registry, clock=clock)
+    return service, service.control
 
 
 def submit_draft(service: OrderService, *, key: str = "K1", qty: int = QTY, sku: str = SKU):
@@ -474,7 +473,11 @@ def test_acc213_release_blocked_when_another_active_po_exists():
     release = service.release_intent(po1.po_id, PLANNER)
 
     assert release.released is False
-    assert "有效采购单" in release.message or "在途" in release.message
+    assert (
+        "有效采购单" in release.message
+        or "在途" in release.message
+        or "已释放" in release.message
+    )
     occupied = service.submit_draft(
         PLANNER,
         idempotency_key="K7",
@@ -564,9 +567,18 @@ def test_acc213_cancel_releases_intent_and_respects_permissions():
 
     assert cancelled.status is PoStatus.CANCELLED
     assert cancelled.status_reason == "需求取消"
+    assert cancelled.intent_released is True
     assert service.get(po.po_id, identity=PLANNER).status is PoStatus.CANCELLED
+    cancel_records = [r for r in control.records if r.action_type == "po_cancel"]
+    assert len(cancel_records) == 1
+    assert cancel_records[0].outcome == "cancelled"
+    assert cancel_records[0].object_ref == po.po_id
+    assert cancel_records[0].approval_id == po.approval_id
+    assert cancel_records[0].idempotency_key == "K1"
+    assert cancel_records[0].policy_version == "supply_route_v1.0"
     with pytest.raises(OrderStateError):
         service.cancel_po(po.po_id, PLANNER)
+    assert len([r for r in control.records if r.action_type == "po_cancel"]) == 1
 
     created = service.submit_draft(
         PLANNER,
@@ -590,6 +602,15 @@ def test_acc213_cancel_with_in_flight_write_waits_before_release():
 
     cancelled = service.cancel_po(po.po_id, PLANNER)
     assert cancelled.status is PoStatus.CANCELLED
+    # 取消后即使审批已 APPROVED，执行 ERP 写入也被守卫拒绝且无写入。
+    erp = SimulatedErp()
+    with pytest.raises(OrderStateError):
+        control.execute(po.approval_id, PLANNER, erp_writer=erp.write)
+    with pytest.raises(OrderStateError):
+        service.execute_approved(po.po_id, PLANNER, erp_writer=erp.write)
+    assert erp.writes == []
+    assert service.erp_writes == 0
+    assert control.get_approval(po.approval_id).state is ApprovalState.APPROVED
     blocked = service.submit_draft(
         PLANNER,
         idempotency_key="K2",
@@ -624,6 +645,199 @@ def test_acc213_release_intent_requires_run_and_scope():
         service.release_intent(po.po_id, VIEWER)
     with pytest.raises(PermissionDenied):
         service.release_intent(po.po_id, OUTSIDER)
+
+
+def test_acc213_stale_release_of_rejected_po_keeps_new_draft_occupied():
+    """驳回自动释放后提交 D2，再对旧 PO1 调 release_intent 不得释放 D2 的意图。"""
+    service, control = make_service()
+    draft1 = submit_draft(service, key="K1")
+    po1 = create_po(service, draft1)
+    control.submit(po1.approval_id, PLANNER)
+    rejected = service.reject_po(po1.po_id, PM_ALICE)
+    assert rejected.intent_released is True
+
+    result2 = service.submit_draft(
+        PLANNER,
+        idempotency_key="K2",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert result2.status is SubmitStatus.CREATED
+    draft2 = result2.draft
+
+    stale = service.release_intent(po1.po_id, PLANNER)
+    assert stale.released is False
+    again = service.release_intent(po1.po_id, PLANNER)
+    assert again.released is False
+
+    # D2 意图仍被占用：新键 K3 不得新建 D3。
+    occupied = service.submit_draft(
+        PLANNER,
+        idempotency_key="K3",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert occupied.status is SubmitStatus.DUPLICATE_INTENT
+    assert occupied.draft == draft2
+    assert service.drafts.count(identity=PLANNER) == 2
+
+    po2 = create_po(service, draft2)
+    assert po2.status is PoStatus.PENDING_APPROVAL
+    active = [
+        order
+        for order in service.orders_for(PLANNER)
+        if order.status is PoStatus.PENDING_APPROVAL
+    ]
+    assert active == [po2]
+    assert service.get_by_key("K3", identity=PLANNER) is None
+
+
+def test_acc213_stale_release_of_cancelled_po_keeps_new_draft_occupied():
+    """取消自动释放后提交 D2，再对旧 PO1 调 release_intent 不得放行第二张有效 PO。"""
+    service, control = make_service()
+    draft1 = submit_draft(service, key="K1")
+    po1 = create_po(service, draft1)
+    cancelled = service.cancel_po(po1.po_id, PLANNER)
+    assert cancelled.intent_released is True
+
+    result2 = service.submit_draft(
+        PLANNER,
+        idempotency_key="K2",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert result2.status is SubmitStatus.CREATED
+    draft2 = result2.draft
+
+    stale = service.release_intent(po1.po_id, PLANNER)
+    assert stale.released is False
+    assert service.release_intent(po1.po_id, PLANNER).released is False
+
+    occupied = service.submit_draft(
+        PLANNER,
+        idempotency_key="K3",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert occupied.status is SubmitStatus.DUPLICATE_INTENT
+    assert occupied.draft == draft2
+    assert service.drafts.count(identity=PLANNER) == 2
+
+    po2 = create_po(service, draft2)
+    active = [
+        order
+        for order in service.orders_for(PLANNER)
+        if order.status is PoStatus.PENDING_APPROVAL
+    ]
+    assert active == [po2]
+    # 旧键重放仍返回已取消的同一 PO，不新建。
+    old_replay = create_po(service, draft1)
+    assert old_replay.po_id == po1.po_id
+    assert old_replay.status is PoStatus.CANCELLED
+
+
+def test_acc213_default_call_without_draft_supplier_is_rejected_without_writes():
+    """不传草稿供应商的默认调用不得静默跳过供应商一致性校验。"""
+    service, control = make_service()
+    draft = submit_draft(service, key="K1")
+
+    for extra in ({}, {"draft_supplier_id": None}, {"draft_supplier_id": "   "}):
+        with pytest.raises(PoCreationError) as exc_info:
+            service.create_po(
+                draft,
+                PLANNER,
+                supplier_id=SUPPLIER_C,
+                unit_price=Decimal("20"),
+                **extra,
+            )
+        message = str(exc_info.value)
+        assert "草稿供应商" in message or "供应商" in message
+        assert "拒绝" in message
+
+    assert service.count(identity=PLANNER) == 0
+    assert control.records == ()
+    assert service.erp_writes == 0
+
+
+def test_acc213_cancel_records_ledger_and_blocks_execute_after_approval():
+    """取消已批准 PO：账本留取消记录，取消后直接经控制面执行被拒绝且无 ERP 写入。"""
+    service, control = make_service()
+    draft = submit_draft(service, key="K1")
+    po = create_po(service, draft)
+    control.submit(po.approval_id, PLANNER)
+    control.approve(po.approval_id, PM_ALICE)
+
+    cancelled = service.cancel_po(po.po_id, PLANNER, reason="计划变更")
+    assert cancelled.status is PoStatus.CANCELLED
+
+    records = control.records
+    cancel_rows = [r for r in records if r.action_type == "po_cancel"]
+    assert len(cancel_rows) == 1
+    assert cancel_rows[0].outcome == "cancelled"
+    assert cancel_rows[0].object_ref == po.po_id
+    assert cancel_rows[0].approval_id == po.approval_id
+    assert cancel_rows[0].idempotency_key == "K1"
+
+    erp = SimulatedErp()
+    before = control.records
+    with pytest.raises(OrderStateError) as exc_info:
+        control.execute(po.approval_id, PLANNER, erp_writer=erp.write)
+    assert "已终止" in str(exc_info.value) or "取消" in str(exc_info.value)
+    with pytest.raises(OrderStateError):
+        service.execute_approved(po.po_id, PLANNER, erp_writer=erp.write)
+
+    assert erp.writes == []
+    assert service.erp_writes == 0
+    assert control.records == before
+    assert all(r.action_type != "erp_write" for r in control.records)
+    assert control.get_approval(po.approval_id).state is ApprovalState.APPROVED
+    assert service.get(po.po_id, identity=PLANNER).status is PoStatus.CANCELLED
+
+
+def test_acc213_cancel_draft_po_blocks_execute_even_after_later_approval():
+    """DRAFT 阶段取消后，即使审批随后提交并批准，执行仍被守卫拒绝且无 ERP 写入。"""
+    service, control = make_service()
+    draft = submit_draft(service, key="K1")
+    po = create_po(service, draft)
+    service.cancel_po(po.po_id, PLANNER)
+
+    erp = SimulatedErp()
+    with pytest.raises(OrderStateError):
+        control.execute(po.approval_id, PLANNER, erp_writer=erp.write)
+    control.submit(po.approval_id, PLANNER)
+    control.approve(po.approval_id, PM_ALICE)
+    with pytest.raises(OrderStateError):
+        control.execute(po.approval_id, PLANNER, erp_writer=erp.write)
+
+    assert erp.writes == []
+    assert service.erp_writes == 0
+    assert control.get_approval(po.approval_id).state is ApprovalState.APPROVED
+    assert [r.action_type for r in control.records] == [
+        "po_create",
+        "po_cancel",
+        "approval_submit",
+        "approval_approve",
+    ]
+
+
+def test_unguarded_plain_control_plane_is_rejected():
+    """不接受未绑定采购单守卫的普通控制面，避免绕过取消/终止拦截。"""
+    registry = make_registry()
+    with pytest.raises(OrderInputError) as exc_info:
+        OrderService(
+            erp_registry=registry,
+            control=make_control(registry, clock=stepping_clock()),
+            clock=stepping_clock(),
+        )
+    assert "守卫" in str(exc_info.value) or "控制面" in str(exc_info.value)
 
 
 def test_claim_erp_write_requires_approved_state_and_scope():
@@ -805,15 +1019,11 @@ def test_adr0004_stop_record_validation_and_idempotent_replay():
 
 
 def test_adr0004_stop_record_requires_policy_version():
-    from supply.approval import ControlPlane
-
     registry = make_registry()
-    control = ControlPlane(
-        policy_version=None, erp_registry=registry, clock=stepping_clock()
-    )
     service = OrderService(
-        erp_registry=registry, control=control, clock=stepping_clock()
+        erp_registry=registry, policy_version=None, clock=stepping_clock()
     )
+    control = service.control
     result = detect_stops(_all_stop_input())
 
     with pytest.raises(PolicyVersionError):

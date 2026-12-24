@@ -34,10 +34,8 @@ OBSERVATION = date(2026, 9, 20)
 
 def _setup():
     registry = make_registry()
-    control = make_control(registry, clock=stepping_clock())
-    service = OrderService(
-        erp_registry=registry, control=control, clock=stepping_clock()
-    )
+    service = OrderService(erp_registry=registry, clock=stepping_clock())
+    control = service.control
     result = service.submit_draft(
         PLANNER,
         idempotency_key="K1",
@@ -76,7 +74,11 @@ def test_acc212_auto_4800_po_is_pending_with_purchase_manager_and_zero_erp_write
     assert approval.state is ApprovalState.DRAFT
     assert approval.state is not ApprovalState.APPROVED
 
-    # 未批准前 ERP 写入为零：服务不写 ERP，账本无 erp_write 记录。
+    # 未批准前 ERP 写入为零：尝试执行被拒，模拟 ERP 无写入、可观测计数为 0、账本无 erp_write。
+    erp = SimulatedErp()
+    with pytest.raises(ApprovalStateError):
+        control.execute(po.approval_id, PLANNER, erp_writer=erp.write)
+    assert erp.writes == []
     assert service.erp_writes == 0
     assert [r.action_type for r in control.records] == ["po_create"]
     assert all(r.action_type != "erp_write" for r in control.records)
@@ -89,6 +91,7 @@ def test_acc212_auto_po_cannot_execute_before_approval_and_erp_writes_stay_zero(
         PLANNER,
         supplier_id=SUPPLIER_B,
         unit_price=Decimal("20"),
+        draft_supplier_id=SUPPLIER_B,
     )
     erp = SimulatedErp()
 
@@ -117,6 +120,7 @@ def test_acc212_auto_route_does_not_bypass_approval_for_low_risk():
         PLANNER,
         supplier_id=SUPPLIER_B,
         unit_price=Decimal("20"),
+        draft_supplier_id=SUPPLIER_B,
     )
 
     assert po.risk_level is RiskLevel.LOW
