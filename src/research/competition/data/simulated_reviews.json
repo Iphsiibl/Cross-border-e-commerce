@@ -1,0 +1,44 @@
+{
+  "version": "simulated_reviews_v1",
+  "site": "US",
+  "source": "模拟数据",
+  "simulated": true,
+  "reviews": [
+    {
+      "review_id": "SIM-001",
+      "rating": 5,
+      "sentiment": "positive",
+      "text": "出水顺畅，运行安静，很满意。"
+    },
+    {
+      "review_id": "SIM-002",
+      "rating": 5,
+      "sentiment": "positive",
+      "text": "容易清洗，材质耐用。"
+    },
+    {
+      "review_id": "SIM-003",
+      "rating": 4,
+      "sentiment": "positive",
+      "text": "外观漂亮，安装简单。"
+    },
+    {
+      "review_id": "SIM-004",
+      "rating": 3,
+      "sentiment": "neutral",
+      "text": "使用一段时间后再评价。"
+    },
+    {
+      "review_id": "SIM-005",
+      "rating": 2,
+      "sentiment": "negative",
+      "text": "噪音大，还有异味。"
+    },
+    {
+      "review_id": "SIM-006",
+      "rating": 1,
+      "sentiment": "negative",
+      "text": "漏水，容易坏。"
+    }
+  ]
+}

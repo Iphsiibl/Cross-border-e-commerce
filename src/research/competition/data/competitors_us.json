@@ -1,0 +1,111 @@
+{
+  "version": "competitors_offline_v1",
+  "site": "US",
+  "currency": "USD",
+  "source": "离线样本",
+  "keywords": {
+    "宠物饮水机": [
+      "B0PET00001",
+      "B0PET00002",
+      "B0PET00003",
+      "B0PET00004",
+      "B0PET00005"
+    ]
+  },
+  "products": [
+    {
+      "asin": "B0PET00001",
+      "title": "宠物饮水机 智能循环过滤 静音水泵 无线供电 适合猫狗 大容量 2.5升 可视水位 食品级材质 易拆洗 防干烧 自动断电 低噪音 夜间模式",
+      "price": "29.99",
+      "rating": "4.5",
+      "review_count": 1280,
+      "bsr": 120,
+      "brand": "PetFlow",
+      "bullets": [
+        "智能循环过滤，持续提供洁净饮水",
+        "静音水泵，夜间运行不打扰",
+        "2.5 升大容量，满足多宠家庭",
+        "食品级材质，可拆洗结构",
+        "防干烧自动断电，使用更安心"
+      ],
+      "images": 7,
+      "has_video": true,
+      "has_a_plus": true,
+      "period": "month"
+    },
+    {
+      "asin": "B0PET00002",
+      "title": "宠物饮水机 静音循环过滤 自动感应出水 2升大容量 适合猫咪和小狗",
+      "price": "35.50",
+      "rating": "4.2",
+      "review_count": 860,
+      "bsr": 650,
+      "brand": "AquaPet",
+      "bullets": [
+        "静音循环过滤",
+        "自动感应出水",
+        "2 升容量适合日常使用",
+        "可拆洗饮水盘"
+      ],
+      "images": 5,
+      "has_video": true,
+      "has_a_plus": false,
+      "period": "month"
+    },
+    {
+      "asin": "B0PET00003",
+      "title": "宠物饮水机 大容量静音款 自动循环",
+      "price": "42.00",
+      "rating": "4.7",
+      "review_count": 2100,
+      "bsr": 80,
+      "brand": "PetFlow",
+      "bullets": [
+        "大容量水箱",
+        "静音循环水泵",
+        "自动过滤系统",
+        "可视水位窗",
+        "食品级材质"
+      ],
+      "images": 6,
+      "has_video": false,
+      "has_a_plus": true,
+      "period": "month"
+    },
+    {
+      "asin": "B0PET00004",
+      "title": "宠物饮水机 基础款",
+      "price": "59.99",
+      "rating": "3.9",
+      "review_count": 420,
+      "bsr": 4800,
+      "brand": "HomePets",
+      "bullets": [
+        "基础循环供水",
+        "简易安装"
+      ],
+      "images": 3,
+      "has_video": false,
+      "has_a_plus": false,
+      "period": "month"
+    },
+    {
+      "asin": "B0PET00005",
+      "title": "宠物饮水机 便携小型款 适合出行",
+      "price": "25.00",
+      "rating": "4.4",
+      "review_count": 310,
+      "bsr": null,
+      "brand": "AquaPet",
+      "bullets": [
+        "便携设计",
+        "小型容量",
+        "适合出行携带"
+      ],
+      "images": 4,
+      "has_video": false,
+      "has_a_plus": false,
+      "period": "month"
+    }
+  ]
+}
