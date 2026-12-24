@@ -36,8 +36,15 @@ CURRENCY_PATTERN = (
     r"(?i:USD|EUR|GBP|JPY|HKD|AUD|CAD|RMB)|元|块)"
 )
 
+#: 金额数字：支持半角/全角千分位逗号与小数，整笔提取避免把「1,500」截成「1」或「500」。
+AMOUNT_NUMBER_PATTERN = (
+    r"(?:\d{1,3}(?:[,，]\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)"
+)
+
 _WS_RE = re.compile(r"\s+")
-_NUMBER_TOKEN_CHARS = frozenset("0123456789.")
+#: 数字边界字符集：半角与全角千分位逗号同样不能作为数字开头/结尾，
+#: 使「1,500」「1，500」不得被「500」命中。
+_NUMBER_TOKEN_CHARS = frozenset("0123456789.,，")
 
 
 def amount_token_in_text(token: str, text: str) -> bool:

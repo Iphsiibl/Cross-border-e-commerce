@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from service.search import SearchHit
 
 from .models import (
+    AMOUNT_NUMBER_PATTERN,
     CURRENCY_PATTERN,
     HANDOFF_MARKER,
     SUPPORT_FAILED,
@@ -35,18 +36,17 @@ from .models import (
 _WS_RE = re.compile(r"\s+")
 _CLAUSE_BREAK_RE = re.compile(r"[，,。；;：:！!？?\n]")
 
-#: 仅匹配紧邻标记的否定结构；定语（未拆封、未发货、无质量问题等）不算否定。
-_NEGATION_SUFFIX_RE = re.compile(
+#: 只作定语的否定短语：否定词修饰的是其后的商品/订单状态，不否定更后面的
+#: 资格、批准、退款等承诺标记（如「未拆封商品可申请退货」「未发货订单已退款」）。
+_ATTRIBUTIVE_NEGATION_RE = re.compile(
     r"(?:"
-    r"(?:不|未|无|非|没)"
-    r"(?:支持|包含|具有|具备|代表|意味着|确认|证实|核实|认定|"
-    r"批准|通过|同意|允许|存在|构成|视为|予|予以|提供|接受|认可)"
-    r"|(?:尚未|从未|并不|并未|不曾|未曾)"
-    r"(?:确认|证实|核实|认定|批准|通过|支持)?"
-    r"|并非|不是|没有|不能|不得|无法|否认|拒绝"
-    r"|(?:不|未|无|非|没)"
-    r")$"
+    r"未确认收货|无质量问题|不符合条件|未收到货|无需退货|无需审核|"
+    r"未拆封|未开封|未使用|未发货|未收货|无理由|不想要(?:了)?"
+    r")"
 )
+
+#: 否定词本身；在剔除只作定语的短语后，同分句窗口内出现即判为否定。
+_NEGATION_TOKEN_RE = re.compile(r"(?:不|未|无|非|没|勿|拒绝|否认)")
 
 
 def _compact(text: str) -> str:
@@ -57,11 +57,17 @@ def _is_non_blank(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _is_negated_before(text: str, start: int, *, window: int = 12) -> bool:
-    """否定只认紧邻标记的否定结构，不把定语或条件当成否定。"""
+def _is_negated_before(text: str, start: int, *, window: int = 16) -> bool:
+    """否定窗口判定：同分句内否定词在标记前若干字内即判否定。
+
+    否定词与标记之间允许夹少量修饰词或动词（如「订单未经审核通过」
+    「未收到已退款通知」），但只作定语的否定短语先剔除，避免误杀
+    「未拆封商品可申请退货」等正向表述。
+    """
     prefix = text[max(0, start - window) : start]
     local_prefix = _CLAUSE_BREAK_RE.split(prefix)[-1]
-    return bool(_NEGATION_SUFFIX_RE.search(_compact(local_prefix)))
+    stripped = _ATTRIBUTIVE_NEGATION_RE.sub("", _compact(local_prefix))
+    return bool(_NEGATION_TOKEN_RE.search(stripped))
 
 
 def _has_positive_marker(text: str, markers: tuple[str, ...]) -> bool:
@@ -92,7 +98,7 @@ def _has_non_negated_match(
 
 #: 申请资格触发词；排除「不可」等否定前缀及否定分句。
 _ELIGIBILITY_TRIGGER_RE = re.compile(
-    r"(?<![不未无非])(?:可|可以|允许|有权|能)"
+    r"(?<![不未无非])(?:可以|可|允许|有权|能)"
 )
 _ELIGIBILITY_CONTEXT_RE = re.compile(r"[^，。；;,.!?！？\n]{0,20}")
 _ELIGIBILITY_VERBS = ("申请", "退款", "退货", "办理", "提出")
@@ -149,7 +155,7 @@ _REFUNDED_EVIDENCE_MARKERS = (
 _AMOUNT_RE = re.compile(
     r"(?:退|退还|退回|退款|赔付|赔偿|补偿|补发)"
     r"[^，。；;！!？?\n]{0,12}?(?:您|你|给)?\s*"
-    rf"(\d+(?:\.\d+)?)\s*({CURRENCY_PATTERN})"
+    rf"({AMOUNT_NUMBER_PATTERN})\s*({CURRENCY_PATTERN})"
 )
 
 
@@ -171,7 +177,11 @@ def _supports_eligibility(text: str) -> bool:
 
 
 def _eligibility_objects(text: str) -> tuple[str, ...]:
-    """返回文本中可申请的对象（退货 / 退款）；退换货 / 退换同时覆盖两者。"""
+    """返回文本中可申请的对象（退货 / 退款 / 换货）。
+
+    退换货 / 退换同时覆盖退货与退款；单独的「换货」只覆盖换货，避免
+    「允许申请退款」被泛化成支持「可申请换货」。
+    """
     objects: list[str] = []
     for window in _eligibility_windows(text):
         if "退换货" in window or "退换" in window:
@@ -182,6 +192,12 @@ def _eligibility_objects(text: str) -> tuple[str, ...]:
             objects.append("退货")
         if "退款" in window and "退款" not in objects:
             objects.append("退款")
+        if (
+            "换货" in window
+            and "退换" not in window
+            and "换货" not in objects
+        ):
+            objects.append("换货")
     return tuple(objects)
 
 

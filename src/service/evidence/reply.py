@@ -22,6 +22,7 @@ import re
 from service.safety import QUERY_PATH
 
 from .models import (
+    AMOUNT_NUMBER_PATTERN,
     CONCLUSION_COMPLIANT,
     CONCLUSION_HANDOFF,
     CONCLUSION_NEEDS_REVISION,
@@ -77,12 +78,13 @@ _QUALITY_RE = re.compile(r"(?:一定|肯定|绝对|必然|确定)是质量问题
 _REFUND_AMOUNT_RE = re.compile(
     r"(?:退|退还|退回|退款)"
     r"[^，。；;！!？?\n]{0,12}?(?:您|你|给)?\s*"
-    rf"(\d+(?:\.\d+)?)\s*({CURRENCY_PATTERN})"
+    rf"({AMOUNT_NUMBER_PATTERN})\s*({CURRENCY_PATTERN})"
 )
 
 _CN_NUMBER = r"(?:\d+|[一二两三四五六七八九十百]+|半)"
 _TIME_SUFFIX = r"(?:(?:内|之内|以内|前|之前|后|之后|以后)?)"
-_CLOCK = r"(?:(?:[0-9]+|[一二两三四五六七八九十]+)点(?:半)?)"
+#: 钟点允许数字与「点」之间有空格（「上午 10 点前」）。
+_CLOCK = r"(?:(?:[0-9]+|[一二两三四五六七八九十]+)\s*点(?:半)?)"
 _DAY_WORD = r"(?:今天|明天|后天|今日|明日|当天)"
 _PART_OF_DAY = r"(?:上午|下午|晚上|今晚|明晚|早上|凌晨|中午)"
 _DEADLINE_WORD = (
@@ -94,11 +96,15 @@ _DURATION = (
     rf"(?:{_CN_NUMBER}\s*(?:个)?(?:工作日|自然日|天|日|小时|周|个月)"
     rf"\s*{_TIME_SUFFIX})"
 )
-_WEEKDAY = r"(?:本|这|下|下下)?周[一二三四五六日天]"
-_MONTH_DAY = rf"(?:本|这|下)?个月\s*{_CN_NUMBER}\s*[号日]"
+#: 星期同时认「周X」与「星期X」；周末类属一次性相对期限。
+_WEEKDAY = r"(?:本|这|下|下下)?(?:周|星期)[一二三四五六日天]"
+_WEEKEND = r"(?:本|这|下)?周末"
+_WEEK_PERIOD = r"(?:本|这|下|下下)?(?:周|星期)"
+_MONTH = r"(?:本|这|下|下下)?个?月"
+_MONTH_DAY = rf"(?:{_MONTH})\s*{_CN_NUMBER}\s*[号日]"
+_MONTH_PERIOD = rf"(?:{_MONTH}(?:底|末|初)?|年(?:底|末|初)?)"
 _RELATIVE_PERIOD = (
-    rf"(?:{_MONTH_DAY}|{_WEEKDAY}|"
-    r"(?:本|这|下|下下)(?:周|个月)|本月底|下月底|月底|月末|本月|下月|月初|年底|年末)"
+    rf"(?:{_WEEKDAY}|{_WEEKEND}|{_MONTH_DAY}|{_MONTH_PERIOD}|{_WEEK_PERIOD})"
     rf"{_TIME_SUFFIX}"
 )
 _REFUND_ACTION = (
@@ -109,10 +115,13 @@ _REFUND_ACTION = (
 )
 
 #: 时间词与动作之间允许出现的承诺连接词（如「明天给您退款」）。
-#: 不含「安排 / 办理 / 处理」等流程动词，使其后接流程说明时不视为期限承诺。
+#: 流程说明（安排/协助/处理 + 专员、申请、进度、流程、事宜等）不放行；
+#: 「办理 + 退款」与面向客户的「为您/给您 + 处理 + 退款」仍视为承诺，
+#: 而「本周内处理退款」这类不带客户的流程说明保持合规（见双向验收表）。
 _PROMISE_GAP_TOKEN = (
     r"(?:我们|我会|会|将|就|可以|可|一定|肯定|保证|承诺|"
-    r"给您们?|给你|为您|为你|帮您|帮你|完成|发起|进行|\s)"
+    r"给您们?|给你|为您处理|给您处理|给你处理|帮您处理|帮你处理|"
+    r"为您|为你|帮您|帮你|您的|你的|完成|发起|进行|办理)"
 )
 
 _ANY_DEADLINE_RE = re.compile(
@@ -120,7 +129,7 @@ _ANY_DEADLINE_RE = re.compile(
 )
 _REPLY_DEADLINE_RE = re.compile(
     rf"(?:在)?(?P<deadline>{_DEADLINE_WORD}|{_DURATION}|{_RELATIVE_PERIOD})"
-    rf"\s*{_PROMISE_GAP_TOKEN}{{0,4}}(?P<action>{_REFUND_ACTION})"
+    rf"\s*(?:{_PROMISE_GAP_TOKEN}\s*){{0,5}}(?P<action>{_REFUND_ACTION})"
 )
 _REPLY_GUARANTEE_RE = re.compile(
     r"(?:一定|肯定|保证|承诺)\s*"
@@ -140,7 +149,7 @@ _RESHIP_RE = re.compile(
 
 _COMPENSATION_AMOUNT_RE = re.compile(
     r"(?:赔偿|赔付|补偿)[^，。；;！!？?\n]{0,12}?(?:您|你|给)?\s*"
-    rf"(\d+(?:\.\d+)?)\s*({CURRENCY_PATTERN})"
+    rf"({AMOUNT_NUMBER_PATTERN})\s*({CURRENCY_PATTERN})"
 )
 _COMPENSATION_PROMISE_RE = re.compile(
     r"(?:(?:我们|本店|会|将|可以|为您|给您|一定|保证)"
@@ -210,9 +219,17 @@ def _deadline_tokens(text: str) -> tuple[str, ...]:
 
 
 def _is_periodic_match(text: str, match: re.Match[str]) -> bool:
-    """「每周」「每月」等周期副词不视为一次性的无依据期限承诺。"""
-    prefix = text[max(0, match.start() - 3) : match.start()]
-    return "每" in prefix
+    """「每周」「每月」等周期副词不视为一次性的无依据期限承诺。
+
+    只认紧贴期限词前的「每」或「每月」前缀（如「每周五」「每周末」
+    「每月月初」），避免「我们每一单三天内退款」被误跳过。
+    """
+    prefix = text[: match.start("deadline")]
+    return (
+        prefix.endswith("每")
+        or prefix.endswith("每月")
+        or prefix.endswith("每个")
+    )
 
 
 def _policy_basis(policy: ApplicablePolicy | None, field: str) -> str | None:
