@@ -1,0 +1,18 @@
+title: 输入任意自然语言后得到意图分类、核心关键词与目标站点，无法识别或解析失败时按通用问答处理
+source: S-001 §8.1.1 FR-001（L779-797）、§7.1.1（L411）、§11.3（L3024）、§17 ACC-001、ACC-022；Q-003（D-001，课堂常量不作默认值）；Q-008（D-001，首版仅 US）。ACC-001、ACC-022 沿用 §17 编号并改写为可测条件；ACC-101 为本次新增。
+rules: |
+  【输入】任意自然语言文本。〔FR-001 L787〕
+  【处理规则】
+  - 意图枚举固定为 11 种：full_pipeline、market_overview、trend、competitor、profit、keyword、review、supplier、category、score、qna。〔L795〕
+  - 无法识别具体意图时归为 qna。〔L796〕
+  - 未提取到关键词时，以用户原始输入作为关键词。〔L797〕
+  - 未指定站点时使用配置的默认站点，首版为 US；UK、DE、JP、CA 不在首版范围，由 FR-018 校验拒绝。〔FR-015 L1071、Q-008〕
+  - 意图分类由 LLM 返回 JSON；LLM 调用失败或返回无法解析为合法意图时，不中断，按 qna 处理并记录降级标记。〔§11.1 L2994、§11.3 L3024、ACC-022〕
+  - 课堂示例数值不作运行默认值。〔Q-003〕
+  【输出】intent、keyword、marketplace、additional_params。〔L791〕
+  【异常与边界】空输入或仅空白字符视为无法识别，归 qna，keyword 为原始输入。〔L796-797〕
+  【并发与副作用】只读，无共享写状态；分类阶段不调用业务工具。〔§10.1 L2975〕
+acceptance:
+  ACC-001: 给定「帮我分析宠物饮水机的市场机会」返回 intent=full_pipeline、keyword=宠物饮水机、marketplace=US；「计算一下卖 $29.99 的利润」返回 profit；「找宠物饮水机的供应商」返回 supplier；「宠物饮水机市场有多大」返回 market_overview；「宠物饮水机行业前景怎么看」返回 qna。
+  ACC-022: 模拟 LLM 超时、返回非 JSON、返回不在枚举内的意图三种情况，输入「分析宠物饮水机」，均得到 intent=qna 且带降级标记，不抛出异常、不暴露堆栈或提示词。
+  ACC-101: 输入未提及品类的文本「最近有什么好做的产品」，得到 keyword 等于原始输入、intent=qna；输入「US 站点的宠物饮水机评论怎么样」得到 intent=review、marketplace=US、keyword=宠物饮水机；输入仅空白字符得到 intent=qna。

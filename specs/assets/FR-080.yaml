@@ -1,0 +1,20 @@
+title: 调用知识检索得到带来源、章节、版本、角色与状态的命中集合，角色由服务端密钥判定，同时最多 2 个请求、排队超过 5 秒返回 429
+source: S-001 §8.5.8 FR-080（L2362-2381）、§15.1.5（L3263-3273）、§17 ACC-045（命中过滤）；Q-003（D-001，师生角色仅用于教学接口隔离测试）、Q-005（D-001，本地模拟）、Q-012（D-001，并发上限验证）、Q-034（D-001，规则库来源）；C-10。ACC-508～511 为本次新增。
+rules: |
+  【输入】查询语句、limit、角色密钥（X-API-Key）。〔L2370、§15.1.5 L3273〕
+  【处理规则】
+  - 检索接口 POST /data-lab/knowledge/search；hits 含 id、score、source、title、section、text、role、sha256、version。〔L2378〕
+  - score 是向量相似度，不是答案正确率。〔L2379〕
+  - 字段名检索（如 paid_cents）走精确标识符匹配，业务语义检索走向量召回；两路候选合并后仍按权限与适用范围过滤。〔L2380〕
+  - 角色由服务端密钥判定，客户端不能通过 JSON 参数提升权限。〔L2381、C-10〕
+  - 检索同时最多 2 个请求，排队超过 5 秒返回 HTTP 429 及 Retry-After。〔§15.1.5 L3273、Q-012〕
+  - 学生检索仅返回 student 切片，教师可检索全部切片，仅用于教学接口隔离测试，不并入卖家角色。〔§15.1.5 L3273、Q-003〕
+  - 命中结果按 FR-078 过滤 draft、withdrawn、缺失 status。〔ACC-045〕
+  【输出】命中集合与校验结论。〔L2374〕
+  【异常与边界】limit 超过服务上限时按上限返回并说明；检索服务不可用时返回可读提示并转人工。
+  【并发与幂等】只读；并发限流如上。
+acceptance:
+  ACC-508: 以 student 密钥检索返回的 hits 全部 role=student，以 teacher 密钥检索返回的 hits 含 student 与 teacher 两种 role；JSON 参数中传 role=teacher 而使用 student 密钥时结果仍只有 student 切片。
+  ACC-509: 查询「paid_cents」命中字段所在切片且该切片 source、section、version、sha256 齐全；查询「退款后还剩多少钱」返回语义召回结果；输出中标注 score 为相似度而非正确率。
+  ACC-510: 同时发起 3 个检索请求，最多 2 个并发执行；第 3 个请求排队超过 5 秒时收到 HTTP 429 与 Retry-After 头，且服务端未执行第 3 个查询。
+  ACC-511: 命中集合中 status 为 draft 或 withdrawn 的切片被过滤，并在校验结论中列出被过滤数量。

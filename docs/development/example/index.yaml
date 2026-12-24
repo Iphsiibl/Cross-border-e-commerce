@@ -1,0 +1,37 @@
+# 虚构的 Web 项目。路径、估时和测试命令仅供示范。
+tasks:
+  T-901:
+    title: 定义图书查询契约并生成客户端类型
+    status: TODO
+    accepts: [ACC-901]
+    depends_on: []
+    days: 1
+    write_scope: [contracts, frontend/src/generated, tests/contracts]
+    verify: python -m pytest tests/contracts/test_books.py，并核对导出的接口定义与客户端类型无差异
+
+  T-902:
+    title: 实现图书只读查询
+    status: TODO
+    accepts: [ACC-902]
+    depends_on: [T-901]
+    days: 2
+    write_scope: [backend/library, tests/unit/library, tests/integration/library]
+    verify: python -m pytest tests/unit/library tests/integration/library，断言命中、缺失、重复和并发查询的结果
+
+  T-903:
+    title: 使用契约样例实现图书查询页
+    status: TODO
+    accepts: [ACC-903]
+    depends_on: [T-901]
+    days: 1
+    write_scope: [frontend/src/library]
+    verify: 在 frontend 运行 npm run test -- library，验证命中、未找到和请求失败三种展示
+
+  T-904:
+    title: 联调查询页与只读接口
+    status: TODO
+    accepts: [ACC-904]
+    depends_on: [T-902, T-903]
+    days: 1
+    write_scope: [tests/e2e]
+    verify: 启动测试应用后运行 npx playwright test tests/e2e/books.spec.ts，使用真实测试服务连续查询两次

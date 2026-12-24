@@ -1,0 +1,20 @@
+name: Specification and tooling checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+      - run: python -m pip install -r scripts/requirements.txt
+      - run: python scripts/plan.py check
+      - run: python -m pytest -q tests/tooling

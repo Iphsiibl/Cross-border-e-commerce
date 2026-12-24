@@ -1,0 +1,20 @@
+# Local secrets and environments
+.env
+.env.*
+!.env.example
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Local-only source documents
+/docs/requirements/private/
+
+# Frontend build and test output
+node_modules/
+.next/
+coverage/
+playwright-report/
+test-results/
