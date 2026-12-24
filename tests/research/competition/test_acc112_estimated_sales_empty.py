@@ -119,6 +119,81 @@ def test_acc112_bsr_bands_and_review_count_fallback(tmp_path):
             assert sales.label == "估算"
 
 
+@pytest.mark.parametrize(
+    "period",
+    [
+        "month",
+        "monthly",
+        "per_month",
+        "月",
+        "件/月",
+        "MONTHLY",
+        " Per_Month ",
+        " 月 ",
+        " 件/月 ",
+    ],
+)
+def test_acc112_q137_monthly_period_whitelist_all_treated_as_monthly(
+    tmp_path, period
+):
+    product = product_record(asin="B0MON00001", period=period, bsr=120, review_count=1000)
+    path = write_json(
+        tmp_path,
+        "monthly_period.json",
+        competitor_payload(
+            [product],
+            keywords={"月周期白名单": ["B0MON00001"]},
+        ),
+    )
+
+    result = analyze_competitors(keyword="月周期白名单", data_path=path)
+
+    sales = result.competitors[0].estimated_sales
+    assert sales.value == 1200
+    assert sales.monthly_sales == 1200
+    assert sales.is_monthly is True
+    assert sales.period == "month"
+    assert sales.label == "估算"
+    assert result.competitors[0].monthly_sales == 1200
+    payload = sales.to_dict()
+    assert payload["value"] == 1200
+    assert payload["is_monthly"] is True
+    assert payload["period"] == "month"
+    assert payload["period_label"] == "月"
+
+
+@pytest.mark.parametrize(
+    "period",
+    ["week", "quarter", "", "   ", "yearly", "unknown_period"],
+)
+def test_acc112_q137_non_whitelist_periods_not_treated_as_monthly(tmp_path, period):
+    product = product_record(asin="B0NON00001", period=period, bsr=120, review_count=1000)
+    path = write_json(
+        tmp_path,
+        "non_monthly_period.json",
+        competitor_payload(
+            [product],
+            keywords={"非月周期": ["B0NON00001"]},
+        ),
+    )
+
+    result = analyze_competitors(keyword="非月周期", data_path=path)
+
+    sales = result.competitors[0].estimated_sales
+    assert sales.value is None
+    assert sales.monthly_sales is None
+    assert sales.is_monthly is False
+    assert result.competitors[0].monthly_sales is None
+    if period.strip():
+        assert sales.period == period.strip().casefold()
+    else:
+        assert sales.period is None
+    assert sales.note
+    payload = sales.to_dict()
+    assert payload["value"] is None
+    assert payload["is_monthly"] is False
+
+
 def test_acc112_unknown_period_is_not_treated_as_monthly_sales(tmp_path):
     products = [
         product_record(asin="B0UNK00001", period=None),

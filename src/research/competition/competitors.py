@@ -9,8 +9,9 @@
 - 预估销量基于 BSR 或评论数估算并标注「估算」：先看 BSR 分段（离线估算表
   v1，上限含端点），无 BSR 时回退评论数乘以固定系数；两者都缺失或为 0 时
   不给出数值，不补 0。公式为离线估算参数，未按真实类目校准；
-- 预估销量必须带统计周期：仅当样本显式声明周期为 ``month`` 时才给出件/月
-  月销量；周期未知或非月口径时 value 为 None，不得当作月销量（Q-041、ACC-112）；
+- 预估销量必须带统计周期：仅当样本周期标识属于 Q-137 确认的月周期白名单
+  （month、monthly、per_month、月、件/月，大小写折叠并去首尾空白）时才给出
+  件/月月销量；白名单外或周期未知时 value 为 None，不得当作月销量（ACC-112）；
 - 站点经 ``research.config.validate_site`` 校验，首版仅支持 US，其余在执行前拒绝；
 - 只读且确定性，可并发调用；样本文件缺失或不可解析时降级为空结果与说明，
   样本结构非法时抛出数据错误。
@@ -50,6 +51,9 @@ BSR_MONTHLY_SALES_BANDS: tuple[tuple[int, int], ...] = (
 BSR_OVER_LAST_MONTHLY_SALES = 5
 #: 无 BSR 时按评论数估算月销量的固定系数（件/月 / 条评论），未校准。
 REVIEW_COUNT_MONTHLY_SALES_FACTOR = 5
+
+#: Q-137 已确认的月周期标识白名单；识别时去首尾空白并大小写折叠。
+_MONTHLY_PERIODS = frozenset({"month", "monthly", "per_month", "月", "件/月"})
 
 LISTING_QUALITY_MAX_SCORE = 100
 _TITLE_POINTS = ((60, 20), (30, 15), (15, 10), (1, 5))
@@ -224,7 +228,7 @@ def _estimate_sales(
         raise CompetitionDataError(
             f"竞品数据{context}的 period 必须为字符串或为空，实际值 {raw_period!r}"
         )
-    period = raw_period.strip().lower()
+    period = raw_period.strip().casefold()
     if not period:
         return EstimatedSales(
             value=None,
@@ -232,7 +236,7 @@ def _estimate_sales(
             method=None,
             note="统计周期未知，不视为月销量",
         )
-    if period != "month":
+    if period not in _MONTHLY_PERIODS:
         return EstimatedSales(
             value=None,
             period=period,
