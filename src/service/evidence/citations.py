@@ -34,19 +34,36 @@ from .models import (
 )
 
 _WS_RE = re.compile(r"\s+")
-_CLAUSE_BREAK_RE = re.compile(r"[，,。；;：:！!？?\n]")
+#: 分句边界：含括号与顿号，防止前一分句的否定泄漏到后一分句。
+_CLAUSE_BREAK_RE = re.compile(r"[，,。；;：:！!？?\n（）()、]")
 
-#: 只作定语的否定短语：否定词修饰的是其后的商品/订单状态，不否定更后面的
-#: 资格、批准、退款等承诺标记（如「未拆封商品可申请退货」「未发货订单已退款」）。
-_ATTRIBUTIVE_NEGATION_RE = re.compile(
-    r"(?:"
-    r"未确认收货|无质量问题|不符合条件|未收到货|无需退货|无需审核|"
-    r"未拆封|未开封|未使用|未发货|未收货|无理由|不想要(?:了)?"
-    r")"
+#: 否定词（长词在前，避免「没有」只匹配到「没」）。
+_NEGATION_TOKEN = (
+    r"(?:尚未|从未|并未|并不|不曾|未曾|并非|不是|没有|不能|不得|无法|"
+    r"否认|拒绝|暂未|未|不|无|非|没|勿)"
 )
 
-#: 否定词本身；在剔除只作定语的短语后，同分句窗口内出现即判为否定。
-_NEGATION_TOKEN_RE = re.compile(r"(?:不|未|无|非|没|勿|拒绝|否认)")
+#: 直接否定：否定词位于标记前（允许夹「最终／正式／明确」等修饰副词）。
+_DIRECT_NEGATION_TAIL_RE = re.compile(
+    rf"{_NEGATION_TOKEN}(?:最终|正式|明确|完全|再次|实际|真正)*$"
+)
+
+#: 否定框架：否定词 + 可选助词 + 管辖标记谓词的动词（收到、核实、显示等）。
+_FRAME_SCOPE_VERBS = (
+    r"(?:收到|查询到|查到|显示|核实|确认|查明|证实|标明|标注|明确|"
+    r"说明|表示|支持|允许|同意|接受|认可|批准|通过|获得|获|经|"
+    r"满足|符合|达到|实现|提供|给出|发现|看到|找到|记录|登记|"
+    r"发出|发送|告知|通知|申请|办理|得到)"
+)
+_NEGATION_FRAME_RE = re.compile(
+    rf"{_NEGATION_TOKEN}(?:能|可|得|会|已经|曾|再)?{_FRAME_SCOPE_VERBS}"
+)
+
+#: 否定框架动词后、标记前允许出现的限定成分；或「…的」定语结构后的
+#: 限定成分（如「未收到任何来自平台财务与客服团队的审核通过通知」）。
+_FRAME_TAIL_RE = re.compile(
+    r"^(?:最终|正式|明确|任何|完全|再次|实际|真正)*$"
+)
 
 
 def _compact(text: str) -> str:
@@ -57,17 +74,45 @@ def _is_non_blank(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
-def _is_negated_before(text: str, start: int, *, window: int = 16) -> bool:
-    """否定窗口判定：同分句内否定词在标记前若干字内即判否定。
+#: 标记作为宾语名词（通知/记录/说明等）的定语时，前面的否定框架仍管辖该标记。
+_OBJECT_COMPLEMENT_RE = re.compile(
+    r"^(?:的|通知|记录|说明|信息|消息|回复|结果|证明|答复|告知|凭证)"
+)
 
-    否定词与标记之间允许夹少量修饰词或动词（如「订单未经审核通过」
-    「未收到已退款通知」），但只作定语的否定短语先剔除，避免误杀
-    「未拆封商品可申请退货」等正向表述。
+
+def _is_negated_before(
+    text: str, start: int, *, marker_end: int | None = None
+) -> bool:
+    """判断标记前的同分句否定是否真正管辖该标记（不依赖固定字数窗口）。
+
+    - 直接否定：否定词（可夹「最终／正式／明确」等副词）紧邻标记，
+      如「订单尚未最终审核通过」「不支持已批准」。
+    - 否定框架：否定词 + 收到／查询到／显示／核实／确认／标明／明确等
+      管辖动词，其后直接接标记、接「…的」定语结构再接标记，或标记
+      本身作「通知／记录／说明」等宾语名词的定语时仍判否定，如
+      「未收到任何来自平台财务与客服团队的审核通过通知」
+      「未收到平台已退款的通知」。
+    - 定语或条件式否定（商品未过期、商品与描述不符、不影响二次销售、
+      未发货订单已批准退款等）不满足上述管辖结构，不算否定标记。
     """
-    prefix = text[max(0, start - window) : start]
-    local_prefix = _CLAUSE_BREAK_RE.split(prefix)[-1]
-    stripped = _ATTRIBUTIVE_NEGATION_RE.sub("", _compact(local_prefix))
-    return bool(_NEGATION_TOKEN_RE.search(stripped))
+    local_prefix = _compact(_CLAUSE_BREAK_RE.split(text[:start])[-1])
+    if not local_prefix:
+        return False
+    if _DIRECT_NEGATION_TAIL_RE.search(local_prefix):
+        return True
+    after = text[marker_end:] if marker_end is not None else ""
+    has_object_complement = bool(_OBJECT_COMPLEMENT_RE.match(after))
+    for frame in _NEGATION_FRAME_RE.finditer(local_prefix):
+        rest = local_prefix[frame.end() :]
+        if _FRAME_TAIL_RE.fullmatch(rest):
+            return True
+        if "的" in rest:
+            tail = rest.rsplit("的", 1)[-1]
+            if _FRAME_TAIL_RE.fullmatch(tail):
+                return True
+        if has_object_complement:
+            return True
+    return False
 
 
 def _has_positive_marker(text: str, markers: tuple[str, ...]) -> bool:
@@ -77,7 +122,9 @@ def _has_positive_marker(text: str, markers: tuple[str, ...]) -> bool:
             index = text.find(marker, search_from)
             if index < 0:
                 break
-            if not _is_negated_before(text, index):
+            if not _is_negated_before(
+                text, index, marker_end=index + len(marker)
+            ):
                 return True
             search_from = index + 1
     return False
@@ -87,7 +134,9 @@ def _has_non_negated_match(
     pattern: re.Pattern[str], text: str
 ) -> bool:
     return any(
-        not _is_negated_before(text, match.start())
+        not _is_negated_before(
+            text, match.start(), marker_end=match.end()
+        )
         for match in pattern.finditer(text)
     )
 
@@ -137,7 +186,7 @@ _UNCONDITIONAL_RE = re.compile(
     r"(?:无条件|一律)[^，。；;,.!?！？\n]{0,8}(?:退款|退换|退)"
 )
 
-#: 已退款 / 已完成退款表述。
+#: 已退款 / 已完成退款表述（可支持「已经退款」）。
 _REFUNDED_EVIDENCE_MARKERS = (
     "已经退款",
     "已退款",
@@ -151,6 +200,13 @@ _REFUNDED_EVIDENCE_MARKERS = (
     "退款成功",
 )
 
+#: 已到账表述（只支持「已经到账／已到账」，不含仅退款未到账的原文）。
+_ARRIVED_EVIDENCE_MARKERS = (
+    "退款已到账",
+    "已经到账",
+    "已到账",
+)
+
 #: 具体金额（如「退您 50 美元」「退您 50 块」「50 欧元」）。
 _AMOUNT_RE = re.compile(
     r"(?:退|退还|退回|退款|赔付|赔偿|补偿|补发)"
@@ -162,7 +218,9 @@ _AMOUNT_RE = re.compile(
 def _eligibility_windows(text: str) -> tuple[str, ...]:
     windows: list[str] = []
     for trigger in _ELIGIBILITY_TRIGGER_RE.finditer(text):
-        if _is_negated_before(text, trigger.start()):
+        if _is_negated_before(
+            text, trigger.start(), marker_end=trigger.end()
+        ):
             continue
         tail = text[trigger.end() :]
         context = _ELIGIBILITY_CONTEXT_RE.match(tail)
@@ -176,16 +234,25 @@ def _supports_eligibility(text: str) -> bool:
     return bool(_eligibility_windows(text))
 
 
-def _eligibility_objects(text: str) -> tuple[str, ...]:
+def _eligibility_objects(
+    text: str, *, all_compound_objects: bool = False
+) -> tuple[str, ...]:
     """返回文本中可申请的对象（退货 / 退款 / 换货）。
 
-    退换货 / 退换同时覆盖退货与退款；单独的「换货」只覆盖换货，避免
-    「允许申请退款」被泛化成支持「可申请换货」。
+    原文中的「退换货／退换」同时覆盖退货、退款、换货三个对象；结论侧
+    「可申请退换货」沿用既有口径，只需原文支持退货与退款即可成立。
+    单独的「换货」只覆盖换货，避免「允许申请退款」被泛化成支持
+    「可申请换货」。
     """
     objects: list[str] = []
     for window in _eligibility_windows(text):
         if "退换货" in window or "退换" in window:
-            for item in ("退货", "退款"):
+            items = (
+                ("退货", "退款", "换货")
+                if all_compound_objects
+                else ("退货", "退款")
+            )
+            for item in items:
                 if item not in objects:
                     objects.append(item)
         if "退货" in window and "退货" not in objects:
@@ -213,14 +280,20 @@ def _supports_already_refunded(text: str) -> bool:
     return _has_positive_marker(text, _REFUNDED_EVIDENCE_MARKERS)
 
 
+def _supports_arrived(text: str) -> bool:
+    return _has_positive_marker(text, _ARRIVED_EVIDENCE_MARKERS)
+
+
 def _evidence_capability_labels(text: str) -> tuple[str, ...]:
     labels: list[str] = []
     if _supports_eligibility(text):
-        objects = _eligibility_objects(text)
+        objects = _eligibility_objects(text, all_compound_objects=True)
         if "退款" in objects or not objects:
             labels.append("可申请")
         if "退货" in objects:
             labels.append("可申请退货")
+        if "换货" in objects:
+            labels.append("可申请换货")
     if _supports_approval(text):
         labels.append("已批准")
     if _supports_unconditional(text):
@@ -268,7 +341,9 @@ def _evidence_supports_arrival(
 ) -> bool:
     kind, deadline, action = token
     for match in re.finditer(re.escape(action), evidence):
-        if _is_negated_before(evidence, match.start()):
+        if _is_negated_before(
+            evidence, match.start(), marker_end=match.end()
+        ):
             continue
         local_prefix = _CLAUSE_BREAK_RE.split(evidence[: match.start()])[-1]
         if kind == "deadline":
@@ -296,7 +371,9 @@ def _evaluate_claim_support(claim: str, evidence: str) -> _SupportOutcome:
     if _supports_eligibility(claim):
         claim_objects = _eligibility_objects(claim)
         if claim_objects:
-            evidence_objects = _eligibility_objects(evidence)
+            evidence_objects = _eligibility_objects(
+                evidence, all_compound_objects=True
+            )
             supported = all(
                 item in evidence_objects for item in claim_objects
             )
@@ -335,9 +412,12 @@ def _evaluate_claim_support(claim: str, evidence: str) -> _SupportOutcome:
         )
 
     if _has_positive_marker(claim, _REFUNDED_EVIDENCE_MARKERS):
-        aspects.append(
-            (("已退款",), _supports_already_refunded(evidence))
-        )
+        if _has_positive_marker(claim, _ARRIVED_EVIDENCE_MARKERS):
+            aspects.append((("已到账",), _supports_arrived(evidence)))
+        else:
+            aspects.append(
+                (("已退款",), _supports_already_refunded(evidence))
+            )
 
     capability_labels = _evidence_capability_labels(evidence)
 

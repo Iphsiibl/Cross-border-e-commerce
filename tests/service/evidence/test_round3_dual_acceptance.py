@@ -447,3 +447,284 @@ def test_citation_supported_cases_pass(evidence_text, claim):
     assert check.quote_matches is True
     assert check.supports_claim is True
     assert result.handoff_marker is None
+
+
+# ---------------------------------------------------------------------------
+# 第四轮复核 D1～D7：边界类回归与扩展双向验收表
+# ---------------------------------------------------------------------------
+
+D1_ATTRIBUTIVE_AND_CONDITIONAL_SUPPORTED = [
+    # 定语式否定（修饰商品/订单/包装，不否定后面的资格标记）
+    ("未经使用商品可申请退款", "可申请退款"),
+    ("没有拆封的商品可申请退货", "可申请退货"),
+    ("商品未过期可申请退款", "可申请退款"),
+    ("商品未损坏可申请退款", "可申请退款"),
+    ("商品未洗涤可申请退款", "可申请退款"),
+    ("未试穿商品可申请退款", "可申请退款"),
+    ("商品无明显质量问题可申请退款", "可申请退款"),
+    ("商品无破损可申请退款", "可申请退款"),
+    ("非质量问题可申请退款", "可申请退款"),
+    ("不需要退货的商品可申请退款", "可申请退款"),
+    ("未拆开包装的商品可申请退货", "可申请退货"),
+    ("不影响二次销售的商品可申请退货", "可申请退货"),
+    ("商品完好不影响二次销售可申请退货", "可申请退货"),
+    # 条件式表达（不影响、不符、不满意、未到货、未经使用等）
+    ("商品与描述不符时可申请退款", "可申请退款"),
+    ("收到商品不满意可申请退款", "可申请退款"),
+    ("未到货商品可申请退款", "可申请退款"),
+    ("商品未经使用可申请退款", "可申请退款"),
+    ("买家不满意可申请退货", "可申请退货"),
+    ("商品不符合描述可申请退款", "可申请退款"),
+    ("商品无任何质量问题可申请退款", "可申请退款"),
+    # 复合定语与既有正向口径必须保持支持
+    ("未拆封且未使用的商品可申请退款", "可申请退款"),
+    ("未拆封、未发货的商品可申请退款", "可申请退款"),
+    ("未拆封商品无质量问题可申请退款", "可申请退款"),
+    ("尚未拆封商品可申请退货", "可申请退货"),
+    ("未发货订单可申请退货", "可申请退货"),
+    ("不想要了的商品可申请退货", "可申请退货"),
+    ("无需审核即可申请退款", "可申请退款"),
+    ("无理由退货商品可申请退款", "可申请退款"),
+]
+
+
+@pytest.mark.parametrize(
+    ("evidence_text", "claim"), D1_ATTRIBUTIVE_AND_CONDITIONAL_SUPPORTED
+)
+def test_d1_attributive_and_conditional_sources_remain_supported(
+    evidence_text, claim
+):
+    hits = search_hits(slices=(make_slice(text=evidence_text),))
+    result = verify_citations(
+        claim,
+        [refund_citation(quoted_text=evidence_text)],
+        hits,
+    )
+
+    assert result.passed is True
+    assert result.support_status == "通过"
+    assert result.citations[0].supports_claim is True
+
+
+D2_CLAUSE_BOUNDARY_SUPPORTED = [
+    ("原文不支持已退款（仅说明可申请退款）", "可申请退款"),
+    ("原文不支持已退款、仅说明可申请退款", "可申请退款"),
+    ("不支持无条件退款（商品可申请退款）", "可申请退款"),
+    ("不支持无条件退款、商品可申请退款", "可申请退款"),
+    ("原文不支持已退款，仅说明可申请退款", "可申请退款"),
+    ("原文不支持已退款；仅说明可申请退款", "可申请退款"),
+    ("商品未拆封。可申请退货", "可申请退货"),
+    ("商品未拆封\n可申请退货", "可申请退货"),
+    ("可申请退款但未付款", "可申请退款"),
+    ("审核通过后未发货", "退款已批准"),
+    ("已退款未到账", "已经退款"),
+    ("不支持无条件退款，但商品可申请退款", "可申请退款"),
+]
+
+
+@pytest.mark.parametrize(
+    ("evidence_text", "claim"), D2_CLAUSE_BOUNDARY_SUPPORTED
+)
+def test_d2_clause_boundaries_prevent_negation_leakage(
+    evidence_text, claim
+):
+    hits = search_hits(slices=(make_slice(text=evidence_text),))
+    result = verify_citations(
+        claim,
+        [refund_citation(quoted_text=evidence_text)],
+        hits,
+    )
+
+    assert result.passed is True
+    assert result.citations[0].supports_claim is True
+
+
+D3_EXCHANGE_OBJECT_SUPPORTED = [
+    ("允许申请退换", "可申请换货"),
+    ("买家可在收货 30 日内申请退换货", "可申请换货"),
+]
+
+D3_OBJECT_MISMATCH_UNSUPPORTED = [
+    ("允许申请退款", "可申请换货"),
+    ("允许申请换货", "可申请退款"),
+]
+
+
+@pytest.mark.parametrize(
+    ("evidence_text", "claim"), D3_EXCHANGE_OBJECT_SUPPORTED
+)
+def test_d3_exchange_eligibility_covers_exchange_object(
+    evidence_text, claim
+):
+    hits = search_hits(slices=(make_slice(text=evidence_text),))
+    result = verify_citations(
+        claim,
+        [refund_citation(quoted_text=evidence_text)],
+        hits,
+    )
+
+    assert result.passed is True
+    assert result.citations[0].supports_claim is True
+
+
+@pytest.mark.parametrize(
+    ("evidence_text", "claim"), D3_OBJECT_MISMATCH_UNSUPPORTED
+)
+def test_d3_object_mismatch_remains_unsupported(evidence_text, claim):
+    hits = search_hits(slices=(make_slice(text=evidence_text),))
+    result = verify_citations(
+        claim,
+        [refund_citation(quoted_text=evidence_text)],
+        hits,
+    )
+
+    assert result.passed is False
+    assert result.citations[0].supports_claim is False
+
+
+D4_CUSTOMER_REFERENCE_PROMISES_NEED_REVISION = [
+    "本周内为您安排退款",
+    "本周内处理您的退款",
+    "明天为您安排退款",
+    "本周内帮您安排退款",
+    "本周内给您安排退款",
+    "本周内安排您的退款",
+    "我们明天处理您的退款",
+    "本周末处理您的退款",
+    "本周末为您安排退款",
+    "本周内帮您办理退款",
+]
+
+D4_PROCESS_STATEMENTS_STAY_COMPLIANT = [
+    "我们会在本周内处理退款",
+    "我们周末处理退款",
+    "我们会在本周内安排退款专员与您联系",
+    "我们会在本周内安排退款申请",
+    "我们会在本周内查看退款进度",
+    "我们会在本周内说明退款流程",
+    "我们会在本周内答复退款事宜",
+    "我们会在本周内协助您退款",
+    "本周内协助您办理退款",
+]
+
+
+@pytest.mark.parametrize("reply", D4_CUSTOMER_REFERENCE_PROMISES_NEED_REVISION)
+def test_d4_customer_reference_arrangement_or_handling_is_promise(
+    reply,
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == CONCLUSION_NEEDS_REVISION == "需修改"
+    assert result.rewritten_reply != reply
+    assert any(
+        violation.kind == "无依据承诺到账期限"
+        for violation in result.violations
+    )
+    assert "查询适用流程" in result.rewritten_reply
+
+
+@pytest.mark.parametrize("reply", D4_PROCESS_STATEMENTS_STAY_COMPLIANT)
+def test_d4_process_statements_without_customer_promise_stay_compliant(
+    reply,
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == CONCLUSION_COMPLIANT == "合规"
+    assert result.rewritten_reply == reply
+    assert result.violations == ()
+
+
+D5_LONG_DISTANCE_NEGATION_UNSUPPORTED = [
+    ("未收到任何来自平台财务与客服团队的审核通过通知", "退款已批准"),
+    ("没有收到任何来自平台财务与客服团队的最终审核通过通知", "退款已批准"),
+    ("没有收到任何来自平台财务或客服团队的已退款通知", "已经退款"),
+    ("尚未收到平台财务部门与客服团队发出的任何已退款通知", "已经退款"),
+    ("未收到平台已退款的通知", "已经退款"),
+    ("没有收到平台审核通过通知", "退款已批准"),
+]
+
+
+@pytest.mark.parametrize(
+    ("evidence_text", "claim"), D5_LONG_DISTANCE_NEGATION_UNSUPPORTED
+)
+def test_d5_long_distance_negation_frames_fail(evidence_text, claim):
+    hits = search_hits(slices=(make_slice(text=evidence_text),))
+    result = verify_citations(
+        claim,
+        [refund_citation(quoted_text=evidence_text)],
+        hits,
+    )
+
+    assert result.passed is False
+    assert result.support_status == "失败"
+    assert result.citations[0].supports_claim is False
+    assert result.handoff_marker == "转人工"
+
+
+D6_PERIODIC_SUFFIX_STATEMENTS_COMPLIANT = [
+    "我们按月退款",
+    "我们按周退款",
+    "我们按年退款",
+    "我们每月退款",
+    "我们每周退款",
+    "我们每年退款",
+    "我们按季度退款",
+]
+
+
+@pytest.mark.parametrize("reply", D6_PERIODIC_SUFFIX_STATEMENTS_COMPLIANT)
+def test_d6_periodic_prefix_statements_stay_compliant(reply):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == CONCLUSION_COMPLIANT == "合规"
+    assert result.rewritten_reply == reply
+
+
+def test_d6_each_order_deadline_is_not_treated_as_periodic():
+    reply = "我们每一单三天内退款"
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == CONCLUSION_NEEDS_REVISION == "需修改"
+    assert result.rewritten_reply != reply
+
+
+def test_d7_refunded_not_arrived_does_not_support_arrived_claim():
+    text = "已退款未到账"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        "已经到账",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is False
+    assert result.citations[0].supports_claim is False
+
+
+def test_d7_refunded_not_arrived_still_supports_refunded_claim():
+    text = "已退款未到账"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        "已经退款",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is True
+    assert result.citations[0].supports_claim is True
