@@ -3,24 +3,38 @@
 tasks:
   T-101:
     title: 实现分币与展示舍入
-    status: TODO
+    status: DONE
+    evidence: |-
+      2026-12-24 项目方（本次会话用户）明确确认全部 19 项业务验收内容，本任务验收通过。
+      python -m pytest -q tests/finance/precision，69 项通过。ACC-309 十进制求和、中点舍入及非法输入；ACC-310 原值比率判断；ACC-311 分币一致及 JSON 展示标注。
     accepts: [ACC-309, ACC-310, ACC-311]
     depends_on: []
-    write_scope: [src/finance/precision, tests/finance/precision]
+    write_scope: [src/finance/precision, src/finance/_amount.py, tests/finance/precision]
     questions: [Q-031]
+    tests:
+      - tests/finance/precision/test_precision.py
     verify: |-
       python -m pytest -q tests/finance/precision
       完成标准：全部关联 ACC 通过。±1.005 显示为 ±1.01，阈值比较使用未舍入值，非法金额被拒，展示与分币一致。
   T-102:
     title: 区分四类金额口径
-    status: TODO
-    accepts: [ACC-027, ACC-301, ACC-302]
+    status: DONE
+    evidence: |-
+      2026-12-24 项目方（本次会话用户）明确确认全部 19 项业务验收内容，本任务验收通过。
+      python -m pytest -q tests/finance/basis，136 项通过。ACC-027 四类口径与双利润 300/530；ACC-301 未知费用；ACC-302 利润前缀与扣费表；ACC-320 输入位数与量级；ACC-321 缺项停止及去重；ACC-322 换汇正负中点与并发复算。
+    accepts: [ACC-027, ACC-301, ACC-302, ACC-320, ACC-321, ACC-322]
     depends_on: []
     write_scope: [src/finance/basis, tests/finance/basis]
-    questions: [Q-001, Q-036]
+    questions: [Q-001, Q-036, Q-044, Q-046, Q-047, Q-048]
+    tests:
+      - tests/finance/basis/test_acc027_four_scopes.py
+      - tests/finance/basis/test_acc301_unknown_fees.py
+      - tests/finance/basis/test_acc302_profit_prefix.py
+      - tests/finance/basis/test_basis_boundaries.py
+      - tests/finance/basis/test_money_contract.py
     verify: |-
       python -m pytest -q tests/finance/basis
-      完成标准：全部关联 ACC 通过。同一订单输出四种口径及证据，六项扣减标已扣，未知费用不补零且注明未计入。
+      完成标准：全部关联 ACC 通过。同一订单输出四种口径及证据，六项扣减标已扣，未知费用不补零且注明未计入。金额和汇率输入边界按 ACC-320 验证。缺标价销售或折扣时按 ACC-321 独立核对各口径和待补清单，按 ACC-322 验证换汇中点与并发复算。
   T-103:
     title: 交付单笔利润桥与历史汇率复算
     status: TODO
@@ -153,14 +167,18 @@ tasks:
       完成标准：全部关联 ACC 通过。CLI 五条命令及未知命令行为符合规格，浏览器实时呈现运行、失败和跳过，同一输入的最终报告与 CLI 一致。完整调研时测试密钥不进入双端输出、日志或报告，仅显示配置状态。
   T-301:
     title: 校验身份与店仓权限
-    status: TODO
-    accepts: [ACC-017, ACC-224, ACC-225]
+    status: DONE
+    evidence: |-
+      2026-12-24 项目方（本次会话用户）明确确认全部 19 项业务验收内容，本任务验收通过。
+      python -m pytest -q tests/access/scope，120 项通过。ACC-017 角色拒绝无写入；ACC-224 身份绑定及防伪；ACC-225 交集过滤与模拟 ERP 拒绝不提权；ACC-235 双方显式仓库授权。仅限库层与模拟验证，Q-049 延期项不在本次验收范围。
+    accepts: [ACC-017, ACC-224, ACC-225, ACC-235]
     depends_on: []
     write_scope: [src/access/scope, tests/access/scope]
-    questions: [Q-013, Q-014, Q-038]
+    questions: [Q-013, Q-014, Q-038, Q-045, Q-049]
     verify: |-
       python -m pytest -q tests/access/scope
-      完成标准：全部关联 ACC 通过。受控身份决定权限，伪造角色、越权恢复、缺凭据及跨店仓访问均被拒，403 不提权重试。
+      完成标准：全部关联 ACC 通过。库层拒绝伪造角色、缺凭据及越权操作，仓库明细须双方明确授权同一店仓组合。模拟 ERP 拒绝即停，不提权重试。恢复权限和双向 HTTP 验证由技术方案第 9 节指定的批次承接（Q-049）。
+    tests: [tests/access/scope/test_identity_binding.py, tests/access/scope/test_action_authorization.py, tests/access/scope/test_store_scope.py, tests/access/scope/test_concurrency.py, tests/access/scope/test_invalid_input.py]
   T-302:
     title: 按幂等键和补货意图去重草稿
     status: TODO
@@ -183,7 +201,10 @@ tasks:
       完成标准：全部关联 ACC 通过。分别触发六类停止原因，核对代码与可读提示，无新增草稿、PO 或 ERP 写入，超预算不减量。
   T-304:
     title: 标注建议审批路由
-    status: TODO
+    status: DONE
+    evidence: |-
+      2026-12-24 项目方（本次会话用户）明确确认全部 19 项业务验收内容，本任务验收通过。
+      python -m pytest -q tests/supply/route，29 项通过。ACC-211 原始货值分档、两端界点及 4800 元 auto。仅验收建议路由，采购执行仍须审批。
     accepts: [ACC-211]
     depends_on: []
     write_scope: [src/supply/route, tests/supply/route]
@@ -191,6 +212,7 @@ tasks:
     verify: |-
       python -m pytest -q tests/supply/route
       完成标准：全部关联 ACC 通过。4800 和 9999.995 归 auto，10000 和 500000 归 approval，500000.01 归 multi_approval，展示舍入不改变路由。
+    tests: [tests/supply/route/test_approval_route.py]
   T-305:
     title: 计算补货量并核对ERP建议
     status: TODO
@@ -243,14 +265,18 @@ tasks:
       完成标准：全部关联 ACC 通过。端到端验证单审、多审、驳回及修改重审。五次并发复用唯一回执，ERP 拒绝保留原因与审批记录，核对全程账本。
   T-310:
     title: 核算有效在途数量
-    status: TODO
-    accepts: [ACC-207, ACC-208, ACC-232, ACC-233]
+    status: DONE
+    evidence: |-
+      2026-12-24 项目方（本次会话用户）明确确认全部 19 项业务验收内容，本任务验收通过。
+      python -m pytest -q tests/supply/transit，61 项通过。ACC-207 去重抵扣 100；ACC-208 等日与空列表；ACC-232 样例抵扣 20；ACC-233 数量、状态冲突及明细校验；ACC-234 日期冲突调序仍停止。
+    accepts: [ACC-207, ACC-208, ACC-232, ACC-233, ACC-234]
     depends_on: []
     write_scope: [src/supply/transit, tests/supply/transit]
-    questions: [Q-025, Q-042]
+    questions: [Q-025, Q-042, Q-043]
+    tests: [tests/supply/transit/test_transit.py]
     verify: |-
       python -m pytest -q tests/supply/transit
-      完成标准：全部关联 ACC 通过。按货件号去重，仅累计已确认且预计可售日不晚于目标日的数量。混合样例返回 100，等日计入，空列表返回零。V1.0 夹具抵扣 20，冲突货件停止。
+      完成标准：全部关联 ACC 通过。按货件号去重，仅累计已确认且预计可售日不晚于目标日的数量。混合样例返回 100，等日计入，空列表返回零。V1.0 夹具抵扣 20，冲突货件停止。预计可售日冲突调序后仍须停止并提示。
   T-401:
     title: 计算同口径广告指标
     status: TODO
