@@ -232,23 +232,35 @@ def test_acc228_local_source_and_matching_shared_pool_are_not_double_counted():
     assert result.calculation.net_gap == 230
 
 
-def test_shared_child_without_sku_or_qty_stops_invalid():
-    for bad_child in (
-        SharedInventoryNode("P1", NODE_CHILD, qty=12, sku=None),
-        SharedInventoryNode("P1", NODE_CHILD, qty=-1, sku=SKU),
-        SharedInventoryNode("P1", NODE_CHILD, qty=12, sku=SKU),
-    ):
-        inventory = _local_snapshot(
-            fba=20,
-            shared_nodes=(
-                SharedInventoryNode("P1", NODE_PARENT, qty=30),
-                bad_child,
-            ),
-        )
-        result = calculate_replenishment(make_request(inventory=inventory))
-        assert result.status is ReplenishmentStatus.STOPPED
-        assert result.stop_reason is StopReason.NEGATIVE_INVENTORY
-        assert result.calculation is None
+@pytest.mark.parametrize(
+    "bad_child",
+    [
+        pytest.param(
+            SharedInventoryNode("P1", NODE_CHILD, qty=12, sku=None),
+            id="missing-sku",
+        ),
+        pytest.param(
+            SharedInventoryNode("P1", NODE_CHILD, qty=-1, sku=SKU),
+            id="negative-qty",
+        ),
+        pytest.param(
+            SharedInventoryNode("P1", NODE_CHILD, qty=None, sku=SKU),
+            id="missing-qty",
+        ),
+    ],
+)
+def test_shared_child_without_sku_or_qty_stops_invalid(bad_child):
+    inventory = _local_snapshot(
+        fba=20,
+        shared_nodes=(
+            SharedInventoryNode("P1", NODE_PARENT, qty=30),
+            bad_child,
+        ),
+    )
+    result = calculate_replenishment(make_request(inventory=inventory))
+    assert result.status is ReplenishmentStatus.STOPPED
+    assert result.stop_reason is StopReason.NEGATIVE_INVENTORY
+    assert result.calculation is None
 
 
 def test_mixed_independent_and_container_nodes_in_same_pool_stops_unclear():

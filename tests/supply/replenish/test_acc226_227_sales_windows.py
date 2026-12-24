@@ -226,6 +226,56 @@ def test_acc227_explicit_zero_sales_days_are_retained():
     assert result.calculation.daily_avg == 2
 
 
+def test_dataclass_window_with_omitted_promo_is_unknown_not_false():
+    """省略 is_promo 与 mapping 缺键一致：不能推定非促销，全部不可核实时 missing_sales。"""
+    window = SalesWindow(30, qty_sold=630, qty_cancelled=30)
+    result = calculate_replenishment(make_request(sales_windows=(window,)))
+
+    assert result.status is ReplenishmentStatus.STOPPED
+    assert result.stop_reason is StopReason.MISSING_SALES
+    assert result.calculation is None
+
+
+def test_dataclass_window_with_omitted_promo_falls_back_to_valid_short_window():
+    """省略促销标识的 30 天窗口被排除，回退到显式确认无促销的 14 天窗口。"""
+    unknown_long = SalesWindow(30, qty_sold=630, qty_cancelled=30)
+    valid_short = SalesWindow(14, qty_sold=294, qty_cancelled=14, is_promo=False)
+    result = calculate_replenishment(
+        make_request(sales_windows=(unknown_long, valid_short))
+    )
+
+    assert result.status is ReplenishmentStatus.OK
+    assert window_days_of(result) == 14
+
+
+def test_dataclass_window_with_explicit_none_promo_is_unknown_and_rejected():
+    window = SalesWindow(30, qty_sold=630, qty_cancelled=30, is_promo=None)
+    result = calculate_replenishment(make_request(sales_windows=(window,)))
+
+    assert result.status is ReplenishmentStatus.STOPPED
+    assert result.stop_reason is StopReason.MISSING_SALES
+    assert result.calculation is None
+
+
+def test_dataclass_window_with_explicit_false_promo_is_confirmed_non_promo():
+    window = SalesWindow(30, qty_sold=630, qty_cancelled=30, is_promo=False)
+    result = calculate_replenishment(make_request(sales_windows=(window,)))
+
+    assert result.status is ReplenishmentStatus.OK
+    assert window_days_of(result) == 30
+    assert result.calculation is not None
+    assert result.calculation.daily_avg == 20
+
+
+def test_mapping_window_without_promo_key_is_unknown_and_rejected_like_dataclass():
+    mapping = {"window_days": 30, "qty_sold": 630, "qty_cancelled": 30}
+    result = calculate_replenishment(make_request(sales_windows=(mapping,)))
+
+    assert result.status is ReplenishmentStatus.STOPPED
+    assert result.stop_reason is StopReason.MISSING_SALES
+    assert result.calculation is None
+
+
 def test_acc227_all_windows_invalid_stops_missing_sales_without_order():
     windows = (
         SalesWindow(30, qty_sold=630, qty_cancelled=None, is_promo=False),

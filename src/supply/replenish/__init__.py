@@ -20,7 +20,10 @@
 - 提供 ERP quantity_sug_purchase 仅作对照：核对店铺、SKU、观察截点、库存
   范围、单位与销售窗口后，同量标一致，0 对正数标方向差异，同口径数量不同
   标数量差异，无法对齐标不可比；无自动容差，后三种均保留双方建议并标
-  「待计划员复核」，本模块不生成采购草稿、不写 ERP。〔FR-019、Q-037、Q-038〕
+  「待计划员复核」，本模块不生成采购草稿、不写 ERP。ERP 对照属受保护读取：
+  提供对照数据时须同时提供 ERP 授权映射并校验接口与店仓交集，缺映射或接口
+  拒绝即停止（MissingErpMapping/PermissionDenied），不换高权账号重试。
+  〔FR-019、FR-036、Q-037、Q-038〕
 - 计算纯确定性、无共享可变状态、不调用模型、不产生草稿/PO/ERP 写入；
   同输入重复或并发计算一致。〔FR-019、C-07、ACC-203、ACC-231〕
 
@@ -43,6 +46,7 @@ from fractions import Fraction
 from access.scope import (
     Action,
     ErpRegistry,
+    MissingErpMapping,
     PermissionDenied,
     authorize,
     effective_stores,
@@ -167,13 +171,13 @@ class SalesWindow:
     - ``complete=False`` 表示窗口不完整，不参与选取。
     - ``days`` 提供日明细时，逐日校验日期连续、促销标记与取消量，并核对汇总。
     - ``is_promo`` / 日 ``is_promo`` 必须明确为 ``False`` 才视为确认无促销；
-      ``True`` 整窗排除，``None`` 等未知标记不能推定非促销。
+      ``True`` 整窗排除，省略或 ``None`` 等未知标记不能推定非促销。
     """
 
     window_days: object
     qty_sold: object = None
     qty_cancelled: object = None
-    is_promo: object = False
+    is_promo: object = None
     complete: object = True
     net_basis: object = False
     days: object = ()
@@ -1000,6 +1004,13 @@ def _validate_base(request: ReplenishmentRequest) -> tuple[str, str, date, str, 
 
 
 def _validate_rule_structure(rule: object) -> tuple[int, int, int]:
+    """校验规则字段的类型与范围。
+
+    FR-019/FR-020 要求「规则资料不足按停止条件处理」，但 Q-071 固定的六类
+    stop_reason 只覆盖箱规（invalid_carton）与货值/预算（budget_conflict），
+    未规定 lead_time_days、safety_days、moq 的归类；在确认前不臆造停止代码，
+    以结构输入错误拒绝并登记待确认口径。
+    """
     if not isinstance(rule, ReplenishRule):
         raise ReplenishmentInputError("补货规则必须是 ReplenishRule")
     lead = rule.lead_time_days
@@ -1025,7 +1036,10 @@ def _authorize_erp_read(
         raise ReplenishmentInputError("ERP 接口标识必须是非空白文本")
     registry = request.erp_registry
     if registry is None:
-        return
+        raise MissingErpMapping(
+            "缺少映射：未提供 ERP 店仓授权映射，ERP 受保护读取停止"
+            "（FR-036、Q-038）"
+        )
     if not isinstance(registry, ErpRegistry):
         raise ReplenishmentInputError("erp_registry 必须是 ErpRegistry")
     assert identity is not None

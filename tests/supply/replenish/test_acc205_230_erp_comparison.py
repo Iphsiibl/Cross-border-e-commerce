@@ -176,6 +176,7 @@ def test_acc230_alignment_fields_mismatch_marks_incomparable(
     assert comparison.status is ErpComparisonStatus.NOT_COMPARABLE
     assert comparison.label == "不可比"
     assert comparison.agent_qty == 240
+    assert comparison.erp_qty == 240
     assert comparison.review_required is True
     assert reason_fragment in comparison.message
     assert "待计划员复核" in comparison.message
@@ -253,6 +254,18 @@ def test_acc230_missing_erp_mapping_stops_protected_read():
 
     with pytest.raises(MissingErpMapping):
         calculate_replenishment(request)
+
+
+def test_erp_reference_without_registry_stops_missing_mapping():
+    """存在 ERP 对照数据但未提供授权映射时，按 FR-036/Q-038 缺映射停止。"""
+    request = make_request(
+        erp_reference=aligned_reference(quantity_sug_purchase=241),
+        erp_registry=None,
+    )
+
+    with pytest.raises(MissingErpMapping) as excinfo:
+        calculate_replenishment(request)
+    assert "缺少映射" in str(excinfo.value)
 
 
 def test_acc230_erp_scope_outside_intersection_stops_protected_read():

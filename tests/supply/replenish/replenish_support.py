@@ -12,6 +12,7 @@ from decimal import Decimal
 from access.scope import ControlledIdentity, ErpAuthorization, ErpRegistry, Role
 from supply.dedup import DraftStore
 from supply.replenish import (
+    ERP_SUMMARY_INTERFACE,
     INVENTORY_SCOPE_V1,
     ErpReference,
     InventorySnapshot,
@@ -102,6 +103,19 @@ def standard_shipments() -> tuple[Shipment, ...]:
     )
 
 
+def standard_erp_registry() -> ErpRegistry:
+    """为测试身份提供可读取 ERP 汇总接口的受控授权映射（Q-038）。"""
+    authorization = ErpAuthorization(
+        stores={SCOPE, "store-B"},
+        allowed_interfaces={ERP_SUMMARY_INTERFACE},
+    )
+    return ErpRegistry({
+        PLANNER.identity_id: authorization,
+        BUYER.identity_id: authorization,
+        VIEWER.identity_id: authorization,
+    })
+
+
 def aligned_reference(**overrides: object) -> ErpReference:
     """与 V1.0 标准算例同口径的 ERP 对照数据。"""
     values: dict[str, object] = {
@@ -132,7 +146,7 @@ def make_request(**overrides: object) -> ReplenishmentRequest:
         "candidate_suppliers": VALID_SUPPLIERS,
         "existing_draft": None,
         "erp_reference": None,
-        "erp_registry": None,
+        "erp_registry": standard_erp_registry(),
     }
     values.update(overrides)
     return ReplenishmentRequest(**values)
@@ -225,6 +239,7 @@ __all__ = [
     "daily_window",
     "make_request",
     "new_draft_store",
+    "standard_erp_registry",
     "standard_inventory",
     "standard_rule",
     "standard_shipments",

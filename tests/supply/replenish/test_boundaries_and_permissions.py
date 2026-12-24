@@ -24,6 +24,7 @@ from replenish_support import (
     assert_standard_calculation,
     make_request,
     new_draft_store,
+    standard_erp_registry,
     standard_inventory,
     standard_rule,
     standard_shipments,
@@ -341,7 +342,11 @@ def test_invalid_inventory_metadata_stops_negative_inventory(field, bad_value):
 def test_erp_comparison_after_budget_conflict_is_not_generated():
     rule = standard_rule(budget=Decimal("4799"))
     result = calculate_replenishment(
-        make_request(rule=rule, erp_reference=aligned_reference())
+        make_request(
+            rule=rule,
+            erp_reference=aligned_reference(),
+            erp_registry=standard_erp_registry(),
+        )
     )
 
     assert result.stop_reason is StopReason.BUDGET_CONFLICT
