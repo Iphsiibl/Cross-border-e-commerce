@@ -550,6 +550,112 @@ def test_price_range_filter_with_rate_compares_in_target_currency(tmp_path):
     assert result.price_range.max == Decimal("4.90")
 
 
+def test_single_currency_filter_with_traceable_rate_records_exchange_rate(tmp_path):
+    """D-3：仅 CNY 报价、目标区间为 USD 时汇率实际参与筛选，结果须留痕。"""
+    path = _four_path(tmp_path)
+
+    result = source_suppliers(
+        PRODUCT,
+        price_range=PriceRange("3.00", "5.00", "USD"),
+        suppliers_path=path,
+        exchange_rate=_rate(),
+    )
+
+    # 28.50→3.99、31.00→4.34、35.00→4.90 命中；42.00→5.88 超出。
+    assert result.comparison_mode == "single_currency"
+    assert result.unified_currency == "CNY"
+    assert [item.supplier_id for item in result.suppliers] == [
+        "1688-S002",
+        "1688-S004",
+        "1688-S001",
+    ]
+    assert result.price_range.currency == "CNY"
+    assert result.price_range.min == Decimal("28.50")
+    assert result.price_range.max == Decimal("35.00")
+    assert all(item.converted_price is None for item in result.suppliers)
+
+    fx = result.exchange_rate
+    assert fx is not None
+    assert fx.base == "CNY"
+    assert fx.quote == "USD"
+    assert fx.rate == Decimal("0.14")
+    assert fx.source == FX_SOURCE
+    assert fx.as_of == FX_DATE
+    assert fx.direction == "1 CNY = 0.14 USD"
+
+    explanation = " ".join(result.notes) + result.message
+    assert FX_SOURCE in explanation
+    assert FX_DATE in explanation
+    assert "目标价格区间" in explanation
+
+    payload = result.to_dict()
+    assert payload["exchange_rate"]["source"] == FX_SOURCE
+    assert payload["exchange_rate"]["as_of"] == FX_DATE
+    assert payload["exchange_rate"]["rate"] == "0.14"
+    assert payload["exchange_rate"]["direction"] == "1 CNY = 0.14 USD"
+
+
+def test_single_currency_same_currency_filter_does_not_record_exchange_rate(tmp_path):
+    path = _four_path(tmp_path)
+
+    result = source_suppliers(
+        PRODUCT,
+        price_range=PriceRange("20.00", "50.00", "CNY"),
+        suppliers_path=path,
+        exchange_rate=_rate(),
+    )
+
+    assert result.comparison_mode == "single_currency"
+    assert result.unified_currency == "CNY"
+    assert result.exchange_rate is None
+    assert FX_SOURCE not in " ".join(result.notes) + result.message
+
+
+def test_grouped_result_filter_with_traceable_rate_records_exchange_rate(tmp_path):
+    """D-3：汇率参与目标区间筛选但规格不一致而按币种分组时，结果同样留痕。"""
+    quotes = mixed_quotes()
+    quotes[2]["spec"] = "3L"
+    path = write_json(
+        tmp_path,
+        "grouped_fx_filter.json",
+        supplier_payload({PRODUCT: quotes}),
+    )
+
+    result = source_suppliers(
+        PRODUCT,
+        price_range=PriceRange("3.00", "5.00", "USD"),
+        suppliers_path=path,
+        exchange_rate=_rate(),
+    )
+
+    assert result.comparison_mode == "grouped_by_currency"
+    assert result.cross_currency_ranking is False
+    assert result.price_range is None
+    groups = {group.currency: group for group in result.groups}
+    assert [item.supplier_id for item in groups["CNY"].suppliers] == [
+        "1688-S002",
+        "1688-S004",
+        "1688-S001",
+    ]
+    assert [item.supplier_id for item in groups["USD"].suppliers] == ["ALI-S001"]
+    assert all(item.converted_price is None for item in result.suppliers)
+
+    fx = result.exchange_rate
+    assert fx is not None
+    assert fx.base == "CNY"
+    assert fx.quote == "USD"
+    assert fx.rate == Decimal("0.14")
+    assert fx.source == FX_SOURCE
+    assert fx.as_of == FX_DATE
+    assert fx.direction == "1 CNY = 0.14 USD"
+
+    explanation = " ".join(result.notes) + result.message
+    assert FX_SOURCE in explanation
+    assert FX_DATE in explanation
+    assert "目标价格区间" in explanation
+    assert result.to_dict()["exchange_rate"]["source"] == FX_SOURCE
+
+
 # ---------------------------------------------------------------------------
 # 样本字段校验
 # ---------------------------------------------------------------------------

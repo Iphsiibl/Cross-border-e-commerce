@@ -9,7 +9,7 @@
 - 全部对象不可变（frozen dataclass），函数只读、确定性，可安全并发调用；
 - 金额与汇率入口遵循 ADR-0002：拒绝浮点与布尔，最多 60 位有效数字、十进制
   数量级限 ±1000（尾随零计入有效数字，Q-048）；
-- 金额展示按 ROUND_HALF_UP 两位，对象字段保留全精度原值；
+- 金额（含建议 CPC）展示按 ROUND_HALF_UP 两位（Q-031），对象字段保留全精度原值；
 - 建议词不可获取时使用预设扩展词兜底并逐条标识「预设扩展词」，搜索量为空
   而非 0；无匹配供应商时返回空列表与说明，不编造报价。
 """
@@ -121,7 +121,7 @@ class Keyword:
             "search_volume": self.search_volume,
             "competition_level": self.competition_level,
             "suggested_cpc": (
-                None if self.suggested_cpc is None else _format_decimal(self.suggested_cpc)
+                None if self.suggested_cpc is None else _format_money(self.suggested_cpc)
             ),
             "is_long_tail": self.is_long_tail,
             "word_count": self.word_count,

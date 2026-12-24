@@ -11,6 +11,9 @@
   跨币种排序，价格区间仅在组内给出；
 - 目标价格区间为带币种区间：同币种直接比较；跨币种可换算时折算后比较；
   无法换算（无可追溯汇率）时保留该报价并说明，不因缺换汇依据剔除或混排；
+- 汇率留痕：只要汇率实际参与了目标价格区间筛选（跨币种折算比较），无论结果
+  落在单币种、统一排序还是按币种分组分支，均保留 ExchangeRateInfo（来源、
+  日期、方向）并在说明中注明；未使用汇率的路径 exchange_rate 保持 None；
 - 无匹配供应商或样本不可读时返回空列表、Low 置信度与说明，不编造报价；
 - 入口遵循 ADR-0002：报价与汇率拒绝浮点与布尔，60 位有效数字、数量级
   ±1000；整数报价按原值解释；
@@ -263,6 +266,27 @@ def _convert_amount(
     )
 
 
+def _exchange_rate_info(rate: ExchangeRate) -> ExchangeRateInfo:
+    """把可用汇率转为结果中的汇率留痕元数据（来源、日期、方向）。"""
+    return ExchangeRateInfo(
+        base=rate.base,
+        quote=rate.quote,
+        rate=rate.value,
+        source=rate.source.strip(),
+        as_of=rate.as_of,
+        direction=rate.direction,
+    )
+
+
+def _filter_rate_note(rate: ExchangeRate, target_currency: str) -> str:
+    """汇率实际参与目标价格区间筛选时的说明文本。"""
+    info = _exchange_rate_info(rate)
+    return (
+        f"已按汇率 {info.direction} 将报价折算为 {target_currency} 后筛选目标价格区间；"
+        f"汇率来源：{info.source}，日期：{info.as_of}"
+    )
+
+
 def _filter_quotes(
     quotes: tuple[_Quote, ...],
     *,
@@ -271,9 +295,11 @@ def _filter_quotes(
     price_range: PriceRange | None,
     rate: ExchangeRate | None,
     notes: list[str],
-) -> tuple[_Quote, ...]:
+) -> tuple[tuple[_Quote, ...], bool]:
+    """按平台、MOQ 与目标价格区间筛选；返回 (匹配报价, 汇率是否实际参与筛选)。"""
     filtered: list[_Quote] = []
     unfiltered_currencies: set[str] = set()
+    fx_applied = False
     for quote in quotes:
         if platform is not None and quote.platform != platform:
             continue
@@ -290,12 +316,15 @@ def _filter_quotes(
                 if converted is None:
                     # 无法与目标区间比较：保留原报价并说明，不因缺换汇依据剔除或混排。
                     unfiltered_currencies.add(quote.currency)
-                elif not (
-                    Fraction(price_range.min)
-                    <= converted
-                    <= Fraction(price_range.max)
-                ):
-                    continue
+                else:
+                    # 不同币种换算成功必然实际使用了可追溯汇率。
+                    fx_applied = True
+                    if not (
+                        Fraction(price_range.min)
+                        <= converted
+                        <= Fraction(price_range.max)
+                    ):
+                        continue
         filtered.append(quote)
     if price_range is not None and unfiltered_currencies:
         for currency in sorted(unfiltered_currencies):
@@ -303,7 +332,7 @@ def _filter_quotes(
                 f"{currency} 报价因缺少可追溯汇率，无法换算为 "
                 f"{price_range.currency}，未按目标价格区间过滤，已保留原报价"
             )
-    return tuple(filtered)
+    return tuple(filtered), fx_applied
 
 
 def _unified_block_reason(
@@ -385,7 +414,7 @@ def source_suppliers(
         message = f"{reason}，无匹配供应商，未编造报价"
         return _empty_result(normalized_product, normalized_platform, message, [reason])
 
-    matched = _filter_quotes(
+    matched, fx_applied = _filter_quotes(
         quotes,
         platform=normalized_platform,
         moq=normalized_moq,
@@ -417,6 +446,12 @@ def source_suppliers(
             suppliers=suppliers,
             price_range=price_range_result,
         )
+        single_fx_info: ExchangeRateInfo | None = None
+        if fx_applied and exchange_rate is not None and exchange_rate.usable:
+            # 汇率实际参与了目标价格区间筛选：按 ADR-0002 保留来源、日期与方向。
+            single_fx_info = _exchange_rate_info(exchange_rate)
+            assert price_range is not None
+            notes.append(_filter_rate_note(exchange_rate, price_range.currency))
         return SupplierSourcingResult(
             product_name=normalized_product,
             platform=normalized_platform,
@@ -425,7 +460,7 @@ def source_suppliers(
             price_range=price_range_result,
             comparison_mode=COMPARISON_SINGLE_CURRENCY,
             unified_currency=currency,
-            exchange_rate=None,
+            exchange_rate=single_fx_info,
             confidence=CONFIDENCE_HIGH,
             message=f"共匹配 {len(suppliers)} 条 {currency} 供应商报价，按价格升序排列",
             notes=tuple(notes),
@@ -464,14 +499,7 @@ def source_suppliers(
             suppliers=suppliers,
             price_range=price_range_result,
         )
-        fx_info = ExchangeRateInfo(
-            base=exchange_rate.base,
-            quote=exchange_rate.quote,
-            rate=exchange_rate.value,
-            source=exchange_rate.source.strip(),
-            as_of=exchange_rate.as_of,
-            direction=exchange_rate.direction,
-        )
+        fx_info = _exchange_rate_info(exchange_rate)
         fx_note = (
             f"已按汇率 {exchange_rate.direction} 折算为 {exchange_rate.quote} "
             f"统一排序；汇率来源：{fx_info.source}，日期：{fx_info.as_of}"
@@ -496,6 +524,12 @@ def source_suppliers(
 
     # 跨币种且不可统一折算：按币种分组、各自升序，不给出跨币种排序。
     notes.append(block_reason)
+    group_fx_info: ExchangeRateInfo | None = None
+    if fx_applied and exchange_rate is not None and exchange_rate.usable:
+        # 汇率未用于统一排序但参与了目标价格区间筛选：保留汇率来源、日期与方向。
+        group_fx_info = _exchange_rate_info(exchange_rate)
+        assert price_range is not None
+        notes.append(_filter_rate_note(exchange_rate, price_range.currency))
     group_list: list[CurrencyGroup] = []
     flat: list[Supplier] = []
     for currency in currencies:
@@ -529,7 +563,7 @@ def source_suppliers(
         price_range=None,
         comparison_mode=COMPARISON_GROUPED_BY_CURRENCY,
         unified_currency=None,
-        exchange_rate=None,
+        exchange_rate=group_fx_info,
         confidence=CONFIDENCE_MEDIUM,
         message=(
             f"共匹配 {len(flat)} 条供应商报价；跨币种报价按币种分组展示，"

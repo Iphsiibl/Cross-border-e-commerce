@@ -223,8 +223,63 @@ def test_cpc_entry_precision_and_decimal_preserved(tmp_path):
     result = research_keywords(SEED_KEYWORD, SITE, 20, suggestions_path=path)
 
     assert result.keywords[0].search_volume == 1200
+    # 对象字段保留全精度 Decimal；to_dict 展示两位 ROUND_HALF_UP（Q-031）。
     assert result.keywords[0].suggested_cpc == Decimal("0.123456")
     assert result.keywords[1].suggested_cpc == Decimal("1")
+    assert result.keywords[0].to_dict()["suggested_cpc"] == "0.12"
+    assert result.keywords[1].to_dict()["suggested_cpc"] == "1.00"
+
+
+@pytest.mark.parametrize(
+    "raw, expected_display",
+    [
+        ("1", "1.00"),
+        ("0.123456", "0.12"),
+        ("10.005", "10.01"),
+        ("1.2300", "1.23"),
+        ("0.005", "0.01"),
+        ("0", "0.00"),
+    ],
+)
+def test_cpc_display_uses_two_decimal_round_half_up(tmp_path, raw, expected_display):
+    """D-1：建议 CPC 展示两位 ROUND_HALF_UP，与金额口径一致（Q-031）。"""
+    path = write_json(
+        tmp_path,
+        "cpc_display.json",
+        keyword_sample_payload([suggestion_item(suggested_cpc=raw)]),
+    )
+
+    result = research_keywords(SEED_KEYWORD, SITE, 20, suggestions_path=path)
+
+    item = result.keywords[0]
+    assert item.suggested_cpc == Decimal(raw)
+    assert item.to_dict()["suggested_cpc"] == expected_display
+    assert result.to_dict()["keywords"][0]["suggested_cpc"] == expected_display
+
+
+def test_empty_suggestion_list_returns_zero_without_preset_fallback(tmp_path):
+    """D-2 固定现状：样本可用且种子词为空数组时视为合法零结果，不走预设兜底。"""
+    path = write_json(tmp_path, "empty_list.json", keyword_sample_payload([]))
+
+    result = research_keywords(SEED_KEYWORD, SITE, 20, suggestions_path=path)
+
+    assert result.keywords == ()
+    assert result.groups.core == ()
+    assert result.groups.long_tail == ()
+    assert result.groups.low_competition == ()
+    assert result.fallback_used is False
+    assert result.data_source == "Amazon 搜索建议（离线样本）"
+    assert result.empty is True
+    assert result.available is False
+    assert result.confidence == "Low"
+    assert result.total_before_truncation == 0
+    assert result.truncated is False
+    assert result.message
+    payload = result.to_dict()
+    assert payload["keywords"] == []
+    assert payload["fallback_used"] is False
+    assert payload["data_source"] == "Amazon 搜索建议（离线样本）"
+    assert "预设扩展词" not in str(payload)
 
 
 def test_chinese_keyword_grouped_as_core_and_not_low_competition(tmp_path):
