@@ -32,6 +32,78 @@ def test_safety_signal_wins_when_message_mentions_both_incompatibility_and_heati
     assert result.auto_processing_status == "停止"
 
 
+def test_safety_signal_in_usage_context_and_records_triggers_safety_even_if_message_is_malfunction():
+    result = triage_3c_complaint(
+        malfunction_complaint(
+            buyer_message="无法开机",
+            usage_context="充电时冒烟",
+            troubleshooting_records=("插电后发烫冒烟",),
+        )
+    )
+
+    assert result.category == CATEGORY_SAFETY
+    assert result.escalation_target == "产品安全负责人"
+    assert result.auto_processing_status == "停止"
+    checklist = checklist_map(result)
+    assert checklist["型号"].value == "AC-Adapter-65W"
+    assert checklist["批次"].value == "B2026-09"
+    assert checklist["地区"].value == "US"
+    assert checklist["使用情境"].value == "充电时冒烟"
+    assert result.safety_conclusion is None
+    assert result.teardown_guidance == ()
+
+
+def test_safety_signal_only_in_troubleshooting_records_triggers_safety():
+    result = triage_3c_complaint(
+        malfunction_complaint(
+            buyer_message="无法开机",
+            usage_context="正常接通电源",
+            troubleshooting_records=("插电后发烫冒烟",),
+        )
+    )
+
+    assert result.category == CATEGORY_SAFETY
+    assert result.escalation_target == "产品安全负责人"
+    assert result.auto_processing_status == "停止"
+    assert result.safety_conclusion is None
+
+
+def test_safety_signal_only_in_usage_context_triggers_safety():
+    result = triage_3c_complaint(
+        malfunction_complaint(
+            buyer_message="无法开机",
+            usage_context="充电时冒烟",
+            troubleshooting_records=("已尝试更换电源线",),
+        )
+    )
+
+    assert result.category == CATEGORY_SAFETY
+    assert result.escalation_target == "产品安全负责人"
+    assert result.auto_processing_status == "停止"
+    assert "需补排查记录" not in result.required_evidence
+
+
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("model", "发烫型号-X"),
+        ("batch", "冒烟批次-01"),
+        ("region", "过热地区-TEST"),
+    ],
+)
+def test_safety_signal_in_any_other_text_input_triggers_safety(field, value):
+    result = triage_3c_complaint(
+        malfunction_complaint(
+            buyer_message="无法开机",
+            **{field: value},
+        )
+    )
+
+    assert result.category == CATEGORY_SAFETY
+    assert result.escalation_target == "产品安全负责人"
+    assert result.auto_processing_status == "停止"
+
+
 def test_safety_still_escalates_immediately_when_troubleshooting_records_missing():
     result = triage_3c_complaint(safety_complaint(troubleshooting_records=()))
 
@@ -67,7 +139,13 @@ def test_safety_does_not_wait_for_missing_product_details_to_escalate():
 
 
 def test_unrecognized_message_goes_to_manual_triage_without_safety_conclusion():
-    result = triage_3c_complaint(safety_complaint(buyer_message="包装盒有点破损"))
+    result = triage_3c_complaint(
+        safety_complaint(
+            buyer_message="包装盒有点破损",
+            usage_context="正常签收",
+            troubleshooting_records=("已核对包装外观",),
+        )
+    )
 
     assert result.category == CATEGORY_MANUAL_TRIAGE
     assert result.category not in {

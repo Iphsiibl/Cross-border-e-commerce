@@ -9,9 +9,10 @@ import pytest
 
 from service.safety import (
     AFTER_SALES_SPECIALIST,
+    AUTO_PROCESSING_ACTIVE,
+    AUTO_PROCESSING_STOPPED,
     CATEGORY_COMPATIBILITY,
     CATEGORY_MALFUNCTION,
-    AUTO_PROCESSING_STOPPED,
     triage_3c_complaint,
 )
 from safety_support import compatibility_complaint, malfunction_complaint
@@ -45,6 +46,25 @@ def test_acc518_incompatible_words_route_to_compatibility_with_three_check_items
         assert item in result.verification_items
     assert any("适配" in text for text in (result.processing_direction, *result.verification_items))
     assert result.safety_conclusion is None
+
+
+def test_compatibility_escalation_target_is_none():
+    """当前口径⑤假设：兼容类只列核对项，不设升级对象（待用户确认）。"""
+    result = triage_3c_complaint(compatibility_complaint())
+
+    assert result.category == "兼容"
+    assert result.escalation_target is None
+
+
+def test_non_safety_auto_processing_status_is_continue():
+    """当前口径⑤假设：故障与兼容类自动处理状态为「继续」（待用户确认）。"""
+    malfunction = triage_3c_complaint(malfunction_complaint())
+    compatibility = triage_3c_complaint(compatibility_complaint())
+
+    assert malfunction.category == "故障"
+    assert compatibility.category == "兼容"
+    assert malfunction.auto_processing_status == AUTO_PROCESSING_ACTIVE == "继续"
+    assert compatibility.auto_processing_status == AUTO_PROCESSING_ACTIVE == "继续"
 
 
 def test_acc518_malfunction_with_records_does_not_require_more_records():
