@@ -126,6 +126,19 @@ def test_negative_or_invalid_fba_stops_negative_inventory(bad_fba):
     assert "FBA" in result.message
 
 
+def test_missing_fba_stops_negative_inventory():
+    """Q-025 资料不足即停：FBA 缺失不得当作正常，归 negative_inventory。"""
+    result = detect_stops(
+        valid_stop_input(fba=None, suggested_qty=None)
+    )
+
+    assert result.stopped is True
+    assert result.stop_reason == "negative_inventory"
+    assert result.other_reasons == ()
+    assert "FBA" in result.message
+    assert "缺失" in result.message
+
+
 # ---------------------------------------------------------------------------
 # 箱规边界
 # ---------------------------------------------------------------------------
@@ -308,6 +321,85 @@ def test_same_key_same_quantity_different_intent_stops_conflict(overrides):
     assert result.stop_reason == "idempotency_conflict"
     assert "幂等键" in result.message
     assert "SKU" in result.message or "观察日" in result.message or "补货范围" in result.message
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"sku": None},
+        {"sku": ""},
+        {"sku": "   "},
+        {"observation_date": None},
+        {"scope": None},
+        {"scope": ""},
+        {"scope": ()},
+    ],
+)
+def test_same_key_same_quantity_missing_current_intent_field_stops_conflict(overrides):
+    """Q-025、Q-051：同键同量时当前请求意图字段缺失不得静默放行，停止 idempotency_conflict。"""
+    existing = Draft(
+        draft_id="D1",
+        idempotency_key=IDEMPOTENCY_KEY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+        quantity=240,
+    )
+
+    result = detect_stops(
+        valid_stop_input(
+            suggested_qty=240,
+            existing_draft=existing,
+            **overrides,
+        )
+    )
+
+    assert result.stopped is True
+    assert result.stop_reason == "idempotency_conflict"
+    assert result.other_reasons == ()
+    assert "幂等键" in result.message
+    assert "缺失" in result.message
+    assert "无法确认采购意图" in result.message
+
+
+@pytest.mark.parametrize(
+    "draft_overrides",
+    [
+        {"sku": None},
+        {"sku": ""},
+        {"observation_date": None},
+        {"scope": ""},
+        {"scope": ("US-FC", "")},
+    ],
+)
+def test_same_key_same_quantity_missing_existing_draft_intent_field_stops_conflict(
+    draft_overrides,
+):
+    """已有草稿的意图字段缺失同样无法确认一致，停止 idempotency_conflict。"""
+    base = {
+        "draft_id": "D1",
+        "idempotency_key": IDEMPOTENCY_KEY,
+        "sku": SKU,
+        "observation_date": OBSERVATION,
+        "scope": SCOPE,
+        "quantity": 240,
+    }
+    base.update(draft_overrides)
+    existing = Draft(**base)
+
+    result = detect_stops(
+        valid_stop_input(
+            suggested_qty=240,
+            existing_draft=existing,
+        )
+    )
+
+    assert result.stopped is True
+    assert result.stop_reason == "idempotency_conflict"
+    assert result.other_reasons == ()
+    assert "幂等键" in result.message
+    assert "缺失" in result.message
+    assert "无法确认采购意图" in result.message
 
 
 def test_existing_draft_with_missing_current_quantity_stops_conflict():

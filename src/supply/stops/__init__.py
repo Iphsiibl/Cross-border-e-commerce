@@ -125,14 +125,16 @@ class StopCheckInput:
 
     - ``sales_windows``：已核实可用的销量窗口数据；``None`` 或空容器/空白文本
       表示销量窗口缺失。窗口清洗本身由 FR-019 承接。
-    - ``on_hand`` / ``fba``：库存快照的本地现存与 FBA 可用量；``on_hand`` 必填
-      非负整数，``fba`` 为可选非负整数。
+    - ``on_hand`` / ``fba``：库存快照的本地现存与 FBA 可用量；两者均为必填
+      非负整数，缺失、为负或无效归 negative_inventory（Q-025 资料不足即停）。
     - ``carton``：箱规取整步长，必须为正整数。
     - ``cargo_value_cny`` / ``budget_cny``：CNY 原值货值与预算。
     - ``suggested_qty``：已计算的建议补货量，原样带回结果，用于核对不减量。
     - ``idempotency_key``、``sku``、``observation_date``、``scope`` 与
       ``existing_draft``：同键幂等比对所需字段；``existing_draft`` 为 T-302
-      只读草稿快照。不同键属于 duplicate_intent（Q-050），不在此停止。
+      只读草稿快照。不同键属于 duplicate_intent（Q-050），不在此停止；
+      同键时当前请求或已有草稿的 SKU、观察日、补货范围缺失不得静默放行，
+      归 idempotency_conflict。
     - ``candidate_suppliers``：候选供应商序列，任一 ``compliance == "ok"``
       即通过合规过滤。
     """
@@ -240,11 +242,12 @@ def _check_inventory(payload: StopCheckInput) -> StopIssue | None:
         problems.append(f"库存 on_hand 为负（{on_hand}）")
 
     fba = payload.fba
-    if fba is not None:
-        if isinstance(fba, bool) or not isinstance(fba, int):
-            problems.append("库存 FBA 数量无效（须为非负整数）")
-        elif fba < 0:
-            problems.append(f"库存 FBA 为负（{fba}）")
+    if fba is None:
+        problems.append("库存 FBA 资料缺失（fba）")
+    elif isinstance(fba, bool) or not isinstance(fba, int):
+        problems.append("库存 FBA 数量无效（须为非负整数）")
+    elif fba < 0:
+        problems.append(f"库存 FBA 为负（{fba}）")
 
     if not problems:
         return None
@@ -300,8 +303,17 @@ def _safe_draft_label(draft_id: object) -> str:
     return "（已隐藏）"
 
 
+def _is_missing_scope(value: object) -> bool:
+    """补货范围缺失：None/空值，或店仓组合任一部分为空。"""
+    if _is_missing(value):
+        return True
+    if isinstance(value, (tuple, list)) and len(value) == 2:
+        return any(_is_missing(part) for part in value)
+    return False
+
+
 def _check_idempotency(payload: StopCheckInput) -> StopIssue | None:
-    """计算后：同幂等键换数量或采购意图不一致（idempotency_conflict）。"""
+    """计算后：同幂等键换数量或采购意图不一致/缺失（idempotency_conflict）。"""
     draft = payload.existing_draft
     if draft is None:
         return None
@@ -319,18 +331,27 @@ def _check_idempotency(payload: StopCheckInput) -> StopIssue | None:
     quantity_valid = isinstance(quantity, int) and not isinstance(quantity, bool)
     quantity_mismatch = not quantity_valid or quantity != draft.quantity
 
-    intent_diffs: list[str] = []
-    if payload.sku is not None and payload.sku != draft.sku:
-        intent_diffs.append("SKU")
-    if (
-        payload.observation_date is not None
-        and payload.observation_date != draft.observation_date
-    ):
-        intent_diffs.append("观察日")
-    if payload.scope is not None and payload.scope != draft.scope:
-        intent_diffs.append("补货范围")
+    # Q-025、Q-051：意图字段缺失无法确认一致，不得静默放行。
+    missing_fields: list[str] = []
+    if _is_missing(payload.sku) or _is_missing(draft.sku):
+        missing_fields.append("SKU")
+    if _is_missing(payload.observation_date) or _is_missing(draft.observation_date):
+        missing_fields.append("观察日")
+    if _is_missing_scope(payload.scope) or _is_missing_scope(draft.scope):
+        missing_fields.append("补货范围")
 
-    if not quantity_mismatch and not intent_diffs:
+    intent_problems: list[str] = []
+    if missing_fields:
+        intent_problems.append(f"{'、'.join(missing_fields)}缺失")
+    else:
+        if payload.sku != draft.sku:
+            intent_problems.append("SKU不一致")
+        if payload.observation_date != draft.observation_date:
+            intent_problems.append("观察日不一致")
+        if payload.scope != draft.scope:
+            intent_problems.append("补货范围不一致")
+
+    if not quantity_mismatch and not intent_problems:
         return None
 
     if quantity_mismatch:
@@ -344,17 +365,15 @@ def _check_idempotency(payload: StopCheckInput) -> StopIssue | None:
                 f"同一幂等键已存在草稿 {label}（数量 {draft.quantity}），"
                 "本次数量缺失或无效"
             )
-        if intent_diffs:
-            detail += f"，且{'、'.join(intent_diffs)}不一致"
+        if intent_problems:
+            detail += f"；且{'、'.join(intent_problems)}"
+        message = f"{detail}，停止补货（idempotency_conflict）"
     else:
-        detail = (
-            f"同一幂等键已存在草稿 {label}，"
-            f"但{'、'.join(intent_diffs)}不一致"
+        message = (
+            f"同一幂等键已存在草稿 {label}，但{'、'.join(intent_problems)}，"
+            "无法确认采购意图，停止补货（idempotency_conflict）"
         )
-    return StopIssue(
-        StopReason.IDEMPOTENCY_CONFLICT,
-        f"{detail}，停止补货（idempotency_conflict）",
-    )
+    return StopIssue(StopReason.IDEMPOTENCY_CONFLICT, message)
 
 
 def _check_suppliers(payload: StopCheckInput) -> StopIssue | None:
