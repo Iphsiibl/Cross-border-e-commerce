@@ -473,11 +473,8 @@ def test_acc213_release_blocked_when_another_active_po_exists():
     release = service.release_intent(po1.po_id, PLANNER)
 
     assert release.released is False
-    assert (
-        "有效采购单" in release.message
-        or "在途" in release.message
-        or "已释放" in release.message
-    )
+    assert f"有效采购单 {po2.po_id}" in release.message
+    assert "已释放" not in release.message
     occupied = service.submit_draft(
         PLANNER,
         idempotency_key="K7",
@@ -502,6 +499,47 @@ def test_acc213_release_blocked_when_another_active_po_exists():
     )
     assert result3.status is SubmitStatus.CREATED
     assert result3.draft.draft_id not in (draft1.draft_id, result2.draft.draft_id)
+
+
+def test_acc213_release_blocked_branch_reports_active_po():
+    """存在另一有效采购单时，释放调用必须真正走有效 PO 阻断分支并指明该单。"""
+    service, control = make_service()
+    draft1 = submit_draft(service, key="K1")
+    po1 = create_po(service, draft1)
+    service.cancel_po(po1.po_id, PLANNER)
+
+    result2 = service.submit_draft(
+        PLANNER,
+        idempotency_key="K2",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert result2.status is SubmitStatus.CREATED
+    po2 = create_po(service, result2.draft)
+
+    release = service.release_intent(po1.po_id, PLANNER)
+    assert release.released is False
+    assert f"有效采购单 {po2.po_id}" in release.message
+    assert "在途" not in release.message
+    assert "已释放" not in release.message
+
+    occupied = service.submit_draft(
+        PLANNER,
+        idempotency_key="K3",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert occupied.status is SubmitStatus.DUPLICATE_INTENT
+    active = [
+        order
+        for order in service.orders_for(PLANNER)
+        if order.status is PoStatus.PENDING_APPROVAL
+    ]
+    assert active == [po2]
 
 
 def test_acc213_release_blocked_while_erp_write_in_flight_then_releases():
@@ -744,6 +782,190 @@ def test_acc213_stale_release_of_cancelled_po_keeps_new_draft_occupied():
     assert old_replay.status is PoStatus.CANCELLED
 
 
+def test_acc213_direct_draft_release_requires_draft_id_and_blocks_duplicate_active_po():
+    """公开草稿存储不得在未指明草稿编号时释放意图，且同意图始终只有一张有效 PO。"""
+    service, control = make_service()
+
+    # 即使意图尚未占用，任何不指明草稿编号的释放调用也必须拒绝并可读说明。
+    with pytest.raises(OrderInputError) as exc_info:
+        service.drafts.release_intent(
+            sku=SKU, observation_date=OBSERVATION, scope=SCOPE
+        )
+    message = str(exc_info.value)
+    assert "draft_id" in message or "草稿编号" in message
+    assert "拒绝" in message
+
+    draft1 = submit_draft(service, key="K1")
+    po1 = create_po(service, draft1)
+    control.submit(po1.approval_id, PLANNER)
+    rejected = service.reject_po(po1.po_id, PM_ALICE)
+    assert rejected.intent_released is True
+
+    result2 = service.submit_draft(
+        PLANNER,
+        idempotency_key="K2",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert result2.status is SubmitStatus.CREATED
+    draft2 = result2.draft
+
+    for extra in ({}, {"draft_id": None}, {"draft_id": "   "}):
+        with pytest.raises(OrderInputError):
+            service.drafts.release_intent(
+                sku=SKU,
+                observation_date=OBSERVATION,
+                scope=SCOPE,
+                **extra,
+            )
+
+    occupied = service.submit_draft(
+        PLANNER,
+        idempotency_key="K3",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert occupied.status is SubmitStatus.DUPLICATE_INTENT
+    assert occupied.draft == draft2
+
+    po2 = create_po(service, draft2)
+    assert po2.status is PoStatus.PENDING_APPROVAL
+
+    # 即使显式给出当前草稿编号，存在有效采购单时也不得经公开草稿存储释放意图。
+    with pytest.raises(OrderStateError) as blocked:
+        service.drafts.release_intent(
+            sku=SKU,
+            observation_date=OBSERVATION,
+            scope=SCOPE,
+            draft_id=draft2.draft_id,
+        )
+    assert "有效采购单" in str(blocked.value)
+
+    again = service.submit_draft(
+        PLANNER,
+        idempotency_key="K4",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert again.status is SubmitStatus.DUPLICATE_INTENT
+    assert again.draft == draft2
+    active = [
+        order
+        for order in service.orders_for(PLANNER)
+        if order.status is PoStatus.PENDING_APPROVAL
+    ]
+    assert active == [po2]
+    assert service.count(identity=PLANNER) == 2
+
+
+def test_acc213_execute_approved_confirms_and_blocks_cancel_and_release():
+    """execute_approved 写入成功后进入 confirmed、记录回执，禁止取消与释放意图。"""
+    service, control = make_service()
+    draft = submit_draft(service, key="K1")
+    po = create_po(service, draft)
+    control.submit(po.approval_id, PLANNER)
+    control.approve(po.approval_id, PM_ALICE)
+
+    erp = SimulatedErp()
+    executed = service.execute_approved(po.po_id, PLANNER, erp_writer=erp.write)
+    assert executed.state is ApprovalState.EXECUTED
+    assert len(erp.writes) == 1
+    assert service.erp_writes == 1
+
+    confirmed = service.get(po.po_id, identity=PLANNER)
+    assert confirmed.status is PoStatus.CONFIRMED
+    assert confirmed.erp_receipt is not None
+    assert getattr(confirmed.erp_receipt, "status", None) == "confirmed"
+    assert getattr(confirmed.erp_receipt, "po_id", None) == po.po_id
+
+    before_cancel = control.records
+    with pytest.raises(OrderStateError):
+        service.cancel_po(po.po_id, PLANNER)
+    assert service.get(po.po_id, identity=PLANNER).status is PoStatus.CONFIRMED
+    assert control.records == before_cancel
+    assert all(r.action_type != "po_cancel" for r in control.records)
+
+    release = service.release_intent(po.po_id, PLANNER)
+    assert release.released is False
+    with pytest.raises(OrderStateError):
+        service.drafts.release_intent(
+            sku=SKU,
+            observation_date=OBSERVATION,
+            scope=SCOPE,
+            draft_id=draft.draft_id,
+        )
+
+    blocked = service.submit_draft(
+        PLANNER,
+        idempotency_key="K2",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert blocked.status is SubmitStatus.DUPLICATE_INTENT
+    assert service.drafts.count(identity=PLANNER) == 1
+    assert service.count(identity=PLANNER) == 1
+
+
+def test_acc213_in_flight_execute_complete_blocks_cancel_and_release():
+    """claim→execute_approved→complete 写入成功后同样进入 confirmed，取消与释放被拒。"""
+    service, control = make_service()
+    draft = submit_draft(service, key="K1")
+    po = create_po(service, draft)
+    control.submit(po.approval_id, PLANNER)
+    control.approve(po.approval_id, PM_ALICE)
+    claimed = service.claim_erp_write(po.po_id, PLANNER)
+    assert claimed.erp_in_flight is True
+
+    erp = SimulatedErp()
+    service.execute_approved(po.po_id, PLANNER, erp_writer=erp.write)
+    assert len(erp.writes) == 1
+    assert service.erp_writes == 1
+    completed = service.complete_erp_write(po.po_id, PLANNER)
+    assert completed.erp_in_flight is False
+
+    confirmed = service.get(po.po_id, identity=PLANNER)
+    assert confirmed.status is PoStatus.CONFIRMED
+    assert confirmed.erp_receipt is not None
+    assert getattr(confirmed.erp_receipt, "status", None) == "confirmed"
+
+    before_cancel = control.records
+    with pytest.raises(OrderStateError):
+        service.cancel_po(po.po_id, PLANNER)
+    assert service.get(po.po_id, identity=PLANNER).status is PoStatus.CONFIRMED
+    assert control.records == before_cancel
+    assert all(r.action_type != "po_cancel" for r in control.records)
+
+    release = service.release_intent(po.po_id, PLANNER)
+    assert release.released is False
+    with pytest.raises(OrderStateError):
+        service.drafts.release_intent(
+            sku=SKU,
+            observation_date=OBSERVATION,
+            scope=SCOPE,
+            draft_id=draft.draft_id,
+        )
+
+    blocked = service.submit_draft(
+        PLANNER,
+        idempotency_key="K2",
+        quantity=QTY,
+        sku=SKU,
+        observation_date=OBSERVATION,
+        scope=SCOPE,
+    )
+    assert blocked.status is SubmitStatus.DUPLICATE_INTENT
+    assert service.drafts.count(identity=PLANNER) == 1
+    assert service.count(identity=PLANNER) == 1
+
+
 def test_acc213_default_call_without_draft_supplier_is_rejected_without_writes():
     """不传草稿供应商的默认调用不得静默跳过供应商一致性校验。"""
     service, control = make_service()
@@ -826,6 +1048,58 @@ def test_acc213_cancel_draft_po_blocks_execute_even_after_later_approval():
         "approval_submit",
         "approval_approve",
     ]
+
+
+def _noop_hook(*args, **kwargs):
+    return None
+
+
+def test_acc213_bound_control_plane_hooks_cannot_be_rebound():
+    """已绑定的控制面不得被公开方法重绑为无操作守卫。"""
+    service, control = make_service()
+    draft = submit_draft(service, key="K1")
+    po = create_po(service, draft)
+    control.submit(po.approval_id, PLANNER)
+    control.approve(po.approval_id, PM_ALICE)
+    service.cancel_po(po.po_id, PLANNER)
+
+    with pytest.raises(OrderInputError) as exc_info:
+        control.bind_erp_write_hooks(guard=_noop_hook, observer=_noop_hook)
+    message = str(exc_info.value)
+    assert "已绑定" in message or "重复" in message or "接管" in message
+
+    erp = SimulatedErp()
+    with pytest.raises(OrderStateError):
+        control.execute(po.approval_id, PLANNER, erp_writer=erp.write)
+    assert erp.writes == []
+    assert service.erp_writes == 0
+
+
+def test_acc213_bound_control_plane_cannot_be_taken_over_by_second_service():
+    """已绑定到某个服务的控制面不得被第二个 OrderService 接管并架空守卫。"""
+    registry = make_registry()
+    service1 = OrderService(erp_registry=registry, clock=stepping_clock())
+    control = service1.control
+    draft = submit_draft(service1, key="K1")
+    po = create_po(service1, draft)
+    control.submit(po.approval_id, PLANNER)
+    control.approve(po.approval_id, PM_ALICE)
+    service1.cancel_po(po.po_id, PLANNER)
+
+    with pytest.raises(OrderInputError) as exc_info:
+        OrderService(
+            erp_registry=registry,
+            control=control,
+            clock=stepping_clock(),
+        )
+    message = str(exc_info.value)
+    assert "已绑定" in message or "重复" in message or "接管" in message
+
+    erp = SimulatedErp()
+    with pytest.raises(OrderStateError):
+        control.execute(po.approval_id, PLANNER, erp_writer=erp.write)
+    assert erp.writes == []
+    assert service1.erp_writes == 0
 
 
 def test_unguarded_plain_control_plane_is_rejected():

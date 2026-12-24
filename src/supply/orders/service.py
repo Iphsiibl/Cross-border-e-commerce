@@ -12,13 +12,25 @@
   缺少合规审批链而拒绝则不建单、不记账。〔Q-014、Q-056、Q-074〕
 - 供应商或数量与补货草稿不一致、或 ERP 对照标「待计划员复核」时，须提供
   有效计划员复核记录，否则拒绝并给出可读原因；复核后仍须审批。〔Q-037〕
-- 同键重复创建返回同一 PO；同键异明细按幂等冲突拒绝；并发同键只产生一个 PO。
-  转 PO 后继续占用采购意图；驳回或取消仅在确认无有效 PO 且在途 ERP 写入为零
-  时释放，释放后新键重提只产生一份新草稿，旧键重放不重建。〔Q-028、Q-053〕
+- 同键重复创建返回同一 PO（优先于草稿供应商必填校验）；同键异明细按幂等冲突
+  拒绝；并发同键只产生一个 PO。转 PO 后继续占用采购意图；驳回或取消仅在确认
+  无有效 PO 且在途 ERP 写入为零时释放，释放后新键重提只产生一份新草稿，旧键
+  重放不重建。〔Q-028、Q-053〕
+- 写入 ERP 成功后采购单进入 ``confirmed`` 并记录回执；已确认、审批已执行或
+  已写 ERP 的采购单一律不可取消，也不得释放采购意图。〔FR-028、FR-029〕
 - 停止审计：按 ADR-0004 以运行编号保存 ``stop_reason``、有序的
   ``other_reasons`` 与经过安全检查的 ``message``，并同步在账本记一条
   ``replenishment_calc``／``stop`` 记录；停止时不产生草稿、PO 或 ERP 写入，
   已记录停止的运行不得继续创建采购单。〔FR-020、FR-033、Q-080〕
+
+接入约束：
+- 调用方必须通过 ``service.control.execute(...)`` 或
+  ``service.execute_approved(...)`` 执行采购单 ERP 写入；不得直接调用未绑定
+  的基类方法（如 ``ControlPlane.execute(...)``）或访问/改写私有属性。
+- ERP 写入守卫与草稿释放守卫只绑定一次；已绑定到某个服务的控制面或草稿
+  存储不得由第二个 ``OrderService`` 接管。
+- 释放采购意图必须经 ``service.release_intent``；直接调用公开草稿存储的
+  ``release_intent`` 时必须显式提供草稿编号，且仍受采购单状态守卫约束。
 
 边界：
 - 金额按 ADR-0002 用十进制精确计算，禁止从浮点构造；Q-107 约定供应链裸 int
@@ -75,6 +87,7 @@ from .models import (
     PO_CANCELLED_OUTCOME,
     RELEASABLE_PO_STATUSES,
     TERMINATED_PO_STATUSES,
+    ErpReceipt,
     IntentRelease,
     OrderError,
     OrderInputError,
@@ -177,6 +190,7 @@ class OrderService:
             control.bind_erp_write_hooks(
                 guard=self._guard_approval_erp_write,
                 observer=self._observe_erp_write,
+                state_lock=self._lock,
             )
         else:
             control = OrderControlPlane(
@@ -185,12 +199,17 @@ class OrderService:
                 policy_version=policy_version,
                 erp_write_guard=self._guard_approval_erp_write,
                 erp_write_observer=self._observe_erp_write,
+                state_lock=self._lock,
             )
         self._control: OrderControlPlane = control
         if drafts is None:
             drafts = ReleasableDraftStore(
-                lock=self._lock, erp_registry=erp_registry
+                lock=self._lock,
+                erp_registry=erp_registry,
+                release_guard=self._guard_draft_release,
             )
+        elif isinstance(drafts, ReleasableDraftStore):
+            drafts.bind_release_guard(self._guard_draft_release)
         self._drafts = drafts
 
     # ------------------------------------------------------------------
@@ -359,15 +378,58 @@ class OrderService:
         return order, ident
 
     def _require_erp_write_allowed_locked(self, order: PurchaseOrder) -> None:
-        """已取消或已终止的采购单禁止写入 ERP（FR-033、Q-053）。"""
+        """已取消或已终止的采购单禁止写入 ERP（FR-033、Q-053）。
+
+        已确认（已写入 ERP）的采购单交给 T-307 按审批已执行/幂等键已写拒绝
+        重复执行，保持上游 ``ApprovalStateError`` 语义。
+        """
         if order.status in TERMINATED_PO_STATUSES:
             raise OrderStateError(
                 f"采购单状态为 {order.status.value}，已终止，禁止写入 ERP"
             )
+        if order.status is PoStatus.CONFIRMED:
+            return
         if order.status is not PoStatus.PENDING_APPROVAL:
             raise OrderStateError(
                 f"采购单状态为 {order.status.value}，禁止写入 ERP"
             )
+
+    def _is_erp_committed_locked(self, order: PurchaseOrder) -> bool:
+        """判断采购单是否已执行审批或已写入 ERP（不可取消、禁止释放意图）。"""
+        if order.erp_receipt is not None or order.status is PoStatus.CONFIRMED:
+            return True
+        approval = self._control.get_approval(order.approval_id)
+        return approval.state is ApprovalState.EXECUTED
+
+    def _guard_draft_release(
+        self,
+        *,
+        sku: object,
+        observation_date: object,
+        scope: object,
+        draft_id: object,
+    ) -> None:
+        """草稿存储释放守卫：存在有效/已写 ERP 采购单或在途写入时拒绝释放。"""
+        with self._lock:
+            intent_key = (sku, observation_date, scope)
+            for order in self._by_id.values():
+                if (
+                    order.sku_key,
+                    order.observation_date,
+                    order.scope,
+                ) != intent_key:
+                    continue
+                if self._is_erp_committed_locked(order):
+                    raise OrderStateError(
+                        f"采购单 {order.po_id} 已执行审批或已写入 ERP，"
+                        "禁止释放采购意图"
+                    )
+                if order.erp_in_flight:
+                    raise OrderStateError("仍有在途 ERP 写入，禁止释放采购意图")
+                if order.status in ACTIVE_PO_STATUSES:
+                    raise OrderStateError(
+                        f"仍有有效采购单 {order.po_id}，禁止释放采购意图"
+                    )
 
     def _guard_approval_erp_write(self, approval_id: str) -> None:
         """控制面 execute 前置守卫：拦截关联已终止采购单的 ERP 写入。"""
@@ -382,16 +444,33 @@ class OrderService:
                 return
             self._require_erp_write_allowed_locked(order)
 
-    def _observe_erp_write(self, approval_id: str) -> None:
-        """模拟 ERP 写入成功后递增可观测计数。"""
+    def _observe_erp_write(
+        self, approval_id: str, receipt_result: object = None
+    ) -> None:
+        """模拟 ERP 写入成功后递增可观测计数并落 confirmed 状态与回执。"""
         with self._lock:
             order = (
                 self._by_approval.get(approval_id)
                 if isinstance(approval_id, str)
                 else None
             )
-            if order is not None:
-                self._erp_writes += 1
+            if order is None:
+                return
+            if order.erp_receipt is not None or order.status is PoStatus.CONFIRMED:
+                return
+            self._erp_writes += 1
+            updated = replace(
+                order,
+                status=PoStatus.CONFIRMED,
+                erp_receipt=ErpReceipt(
+                    po_id=order.po_id,
+                    approval_id=approval_id,
+                    status="confirmed",
+                    message="模拟 ERP 写入成功",
+                    erp_result=receipt_result,
+                ),
+            )
+            self._publish_locked(updated)
 
     def _validate_review_locked(
         self,
@@ -444,8 +523,9 @@ class OrderService:
 
         - ``draft``：T-302 草稿存储中已存在的草稿快照（伪造或已删除即拒绝）。
         - ``supplier_id`` / ``unit_price``：本次采购供应商与 CNY 单价。
-        - ``draft_supplier_id``：补货草稿/建议上的供应商，必须明确提供；缺失或
-          空白按无法确定草稿供应商拒绝并给出可读原因，不静默跳过一致性校验。
+        - ``draft_supplier_id``：补货草稿/建议上的供应商，首次建单必须明确
+          提供；缺失或空白按无法确定草稿供应商拒绝并给出可读原因，不静默跳过
+          一致性校验。同键已存在采购单时优先返回原采购单，不因缺少该参数报错；
           与 ``supplier_id`` 不一致须提供 ``review``。
         - ``quantity``：覆盖草稿数量的请求值；与草稿不一致须提供 ``review``。
         - ``review``：计划员复核记录，必须由有店仓权限的计划员作出且与请求值
@@ -499,14 +579,6 @@ class OrderService:
                     "草稿不存在或与已通过幂等校验的草稿不一致，拒绝创建采购单"
                 )
 
-            # 草稿供应商必须明确：无法确定时不静默放行，直接拒绝并可读说明。
-            if not isinstance(draft_supplier_id, str) or not draft_supplier_id.strip():
-                raise PoCreationError(
-                    "缺少或无法确定补货草稿供应商（draft_supplier_id），"
-                    "无法校验供应商一致性，拒绝创建采购单"
-                )
-            expected_supplier = draft_supplier_id
-
             if run is not None and run in self._stop_audits:
                 audit = self._stop_audits[run]
                 raise OrderStoppedError(
@@ -534,6 +606,15 @@ class OrderService:
                         "但采购单明细与本次请求不一致，拒绝创建（idempotency_conflict）"
                     )
                 return existing
+
+            # 草稿供应商必须明确：无法确定时不静默放行，直接拒绝并可读说明。
+            # 放在幂等重放之后，保证同键已建单时优先返回原采购单（ACC-014）。
+            if not isinstance(draft_supplier_id, str) or not draft_supplier_id.strip():
+                raise PoCreationError(
+                    "缺少或无法确定补货草稿供应商（draft_supplier_id），"
+                    "无法校验供应商一致性，拒绝创建采购单"
+                )
+            expected_supplier = draft_supplier_id
 
             supplier_mismatch = supplier != expected_supplier
             qty_mismatch = quantity is not None and qty != draft.quantity
@@ -676,6 +757,10 @@ class OrderService:
             order = self._require_order_locked(po_id)
             if order.scope not in allowed:
                 raise PermissionDenied("没有该店仓的采购单操作权限")
+            if self._is_erp_committed_locked(order):
+                raise OrderStateError(
+                    "采购单已执行审批或已写入 ERP，不能取消"
+                )
             if order.status is not PoStatus.PENDING_APPROVAL:
                 raise OrderStateError(
                     f"采购单状态为 {order.status.value}，不能取消"
@@ -767,19 +852,26 @@ class OrderService:
             return self._try_release_locked(order)
 
     def _try_release_locked(self, order: PurchaseOrder) -> IntentRelease:
+        if self._is_erp_committed_locked(order):
+            return IntentRelease(
+                False, "采购单已执行审批或已写入 ERP，禁止释放采购意图"
+            )
         if order.status not in RELEASABLE_PO_STATUSES:
             return IntentRelease(
                 False,
                 f"采购单状态为 {order.status.value}，仍为有效采购单，"
                 "未释放采购意图",
             )
-        # 采购单侧记录已释放：重复或过时调用不得再触碰草稿意图索引。
-        if order.intent_released:
-            return IntentRelease(False, "采购意图已释放，重复调用无副作用")
         intent_key = (order.sku_key, order.observation_date, order.scope)
         for other in self._by_id.values():
             if (other.sku_key, other.observation_date, other.scope) != intent_key:
                 continue
+            if self._is_erp_committed_locked(other):
+                return IntentRelease(
+                    False,
+                    f"采购单 {other.po_id} 已执行审批或已写入 ERP，"
+                    "禁止释放采购意图",
+                )
             if other.erp_in_flight:
                 return IntentRelease(
                     False, "仍有在途 ERP 写入，暂不释放采购意图"
@@ -789,6 +881,9 @@ class OrderService:
                     False,
                     f"仍有有效采购单 {other.po_id}，暂不释放采购意图",
                 )
+        # 采购单侧记录已释放：重复或过时调用不得再触碰草稿意图索引。
+        if order.intent_released:
+            return IntentRelease(False, "采购意图已释放，重复调用无副作用")
         release = getattr(self._drafts, "release_intent", None)
         if not callable(release):
             return IntentRelease(False, "当前草稿存储不支持释放采购意图")

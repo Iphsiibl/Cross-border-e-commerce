@@ -18,8 +18,17 @@
   须审批（Q-037）。
 - 同键重复创建返回同一 PO，并发同键只产生一个 PO；转 PO 后意图继续占用，
   驳回/取消仅在无有效 PO 且在途写入为空时释放（Q-053）。
+- 写入 ERP 成功后采购单进入 ``confirmed`` 并记录 ``ErpReceipt``；已确认、
+  审批已执行或已写 ERP 的采购单不可取消，也不得释放采购意图（FR-028、FR-029）。
 - 停止审计保留 ``stop_reason``、有序 ``other_reasons`` 与安全检查后的
   ``message``，停止不产生草稿、PO 或 ERP 写入（ADR-0004）。
+
+接入约束：
+- 采购单 ERP 写入必须调用 ``service.control.execute(...)`` 或
+  ``service.execute_approved(...)``，不得直接调用未绑定的基类方法或访问
+  私有属性；控制面钩子与草稿释放守卫只绑定一次，不得由第二个服务接管。
+- ``ReleasableDraftStore.release_intent`` 必须显式提供草稿编号；释放意图应
+  经 ``OrderService.release_intent``，公开 ``service.drafts`` 仅用于查询。
 """
 
 from .control import OrderControlPlane
@@ -31,6 +40,7 @@ from .models import (
     PO_CANCELLED_OUTCOME,
     RELEASABLE_PO_STATUSES,
     TERMINATED_PO_STATUSES,
+    ErpReceipt,
     IntentRelease,
     OrderError,
     OrderInputError,
@@ -49,6 +59,7 @@ from .store import ReleasableDraftStore
 
 __all__ = [
     "ACTIVE_PO_STATUSES",
+    "ErpReceipt",
     "IntentRelease",
     "MAX_STATUS_REASON_LENGTH",
     "MAX_STOP_MESSAGE_LENGTH",

@@ -71,8 +71,9 @@ class PurchaseOrder:
     """不可撤销的采购订单快照（FR-027 输出、§14.1.2 采购订单字段）。
 
     ``reversibility`` 固定为 ``False``；未批准前不写 ERP，``erp_receipt`` 为空。
-    ``erp_in_flight`` 标记是否有在途 ERP 写入，供 Q-053 释放判断与 T-309 接入，
-    不表示已发生写入。
+    写入成功后状态进入 ``confirmed`` 并保存 ``erp_receipt``，此时不可取消且
+    禁止释放采购意图。``erp_in_flight`` 标记是否有在途 ERP 写入，供 Q-053
+    释放判断与 T-309 接入，不表示已发生写入。
     """
 
     po_id: str
@@ -125,6 +126,21 @@ class PlannerReview:
 
 
 @dataclass(frozen=True)
+class ErpReceipt:
+    """模拟 ERP 写入成功回执（FR-028、FR-029）。
+
+    写入成功后采购单进入 ``confirmed`` 并保存回执；回执与审批引用、采购单号
+    绑定，供状态流转与取消/释放拦截判断。
+    """
+
+    po_id: str
+    approval_id: str
+    status: str = "confirmed"
+    message: str = "模拟 ERP 写入成功"
+    erp_result: object = None
+
+
+@dataclass(frozen=True)
 class IntentRelease:
     """采购意图释放结果（Q-053）。"""
 
@@ -173,6 +189,7 @@ def sanitize_stop_message(message: object) -> str:
 
 __all__ = [
     "ACTIVE_PO_STATUSES",
+    "ErpReceipt",
     "IntentRelease",
     "MAX_STATUS_REASON_LENGTH",
     "MAX_STOP_MESSAGE_LENGTH",

@@ -154,6 +154,28 @@ def test_acc014_duplicate_same_key_returns_same_po_and_total_count_is_one():
     assert len(control.records) == 1
 
 
+def test_acc014_replay_without_draft_supplier_returns_existing_po():
+    """同键已存在采购单时优先返回原 PO，不因缺少 draft_supplier_id 报错。"""
+    service, control = make_service()
+    draft = submit_draft(service)
+    first = create_po(service, draft)
+    records_before = control.records
+
+    for missing in ({}, {"draft_supplier_id": None}, {"draft_supplier_id": "   "}):
+        replay = service.create_po(
+            draft,
+            PLANNER,
+            supplier_id=SUPPLIER_B,
+            unit_price=Decimal("20"),
+            **missing,
+        )
+        assert replay.po_id == first.po_id
+        assert replay == first
+
+    assert service.count(identity=PLANNER) == 1
+    assert control.records == records_before
+
+
 @pytest.mark.parametrize(
     "change",
     [
@@ -454,6 +476,11 @@ def test_q074_approval_carries_po_scope_and_control_binds_erp_registry():
     assert len(erp.writes) == 1
     assert erp.writes[0].approval_id == po.approval_id
     assert erp.writes[0].scope == SCOPE
+    # 写入成功后采购单进入 confirmed 并记录回执。
+    confirmed = service.get(po.po_id, identity=PLANNER)
+    assert confirmed.status is PoStatus.CONFIRMED
+    assert confirmed.erp_receipt is not None
+    assert getattr(confirmed.erp_receipt, "status", None) == "confirmed"
     assert [r.action_type for r in control.records] == [
         "po_create",
         "approval_submit",
