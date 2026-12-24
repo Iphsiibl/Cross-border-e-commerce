@@ -129,31 +129,67 @@ tasks:
       完成标准：全部关联 ACC 通过。默认站点、币种等配置可见，非法站点、TTL 和利润率均按规格处理，敏感值不回显。
   T-202:
     title: 识别意图并处理通用问答
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 3ebab36，独立复核通过，待用户验收。
+      python -m pytest -q tests/research/intent，96 项通过；python -m pytest -q，2307 项通过（0 failed）。
+      ACC-001 三类意图与 11 种枚举；ACC-022 LLM 缺失、超时、异常、非法 JSON 与非法意图降级 qna；ACC-101 空输入、缺失关键词与站点边界；ACC-009 通用问答不调用工具且语言跟随提示词；ACC-126 LLM 不可用返回固定可读提示；并发只读一致。
     accepts: [ACC-001, ACC-022, ACC-101, ACC-009, ACC-126]
     depends_on: [T-201]
     write_scope: [src/research/intent, tests/research/intent]
     questions: [Q-003, Q-008]
+    tests:
+      - tests/research/intent/test_acc001_intent_classification.py
+      - tests/research/intent/test_acc009_general_answer.py
+      - tests/research/intent/test_acc022_degradation.py
+      - tests/research/intent/test_acc101_boundaries.py
+      - tests/research/intent/test_acc126_unavailable.py
+      - tests/research/intent/test_intent_concurrency.py
     verify: |-
       python -m pytest -q tests/research/intent
       完成标准：全部关联 ACC 通过。三类意图正确分流，缺关键词、解析超时及问答不可用均有明确处理，问答不执行工具。
   T-203:
     title: 计算市场概览与趋势
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 8537e78，独立复核通过，待用户验收。
+      python -m pytest -q tests/research/market，147 项通过；python -m pytest -q，2307 项通过（0 failed）。
+      ACC-003 市场概览 30 条样本与品牌集中度 60%；ACC-004 24 个月趋势样本；ACC-020 断源与空样本空结构 Low；ACC-106 价格缺失逐项跳过；ACC-107 方向临界值 1.1/0.9；ACC-108 断源不判下行；补充边界、清洗与并发只读一致。
     accepts: [ACC-003, ACC-020, ACC-106, ACC-004, ACC-107, ACC-108]
     depends_on: [T-201]
     write_scope: [src/research/market, tests/research/market]
     questions: [Q-016, Q-017, Q-041]
+    tests:
+      - tests/research/market/test_acc003_market_overview.py
+      - tests/research/market/test_acc004_trend_sample.py
+      - tests/research/market/test_acc020_unavailable_empty.py
+      - tests/research/market/test_acc106_missing_price.py
+      - tests/research/market/test_acc107_trend_thresholds.py
+      - tests/research/market/test_acc108_trend_unavailable.py
+      - tests/research/market/test_market_boundaries.py
+      - tests/research/market/test_trend_boundaries.py
     verify: |-
       python -m pytest -q tests/research/market
       完成标准：全部关联 ACC 通过。离线复算市场指标和趋势临界值，断源时返回低置信说明，不误判为趋势下行。
   T-204:
     title: 分析类目竞品与评论
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 8b49475，独立复核通过，待用户验收。
+      python -m pytest -q tests/research/competition，95 项通过；python -m pytest -q，2307 项通过（0 failed）。
+      ACC-109 根类目树与下钻深度；ACC-110 BSR 基准线与规模估计标注；ACC-111 竞品价格区间、均分与 Listing 质量评分；ACC-112 预估销量标注、Q-137 月周期白名单与空样本降级；ACC-113 评论聚合、情感与关键词及 ASIN 复用；ACC-114 空评论与模拟评论兜底标识；并发只读一致。
     accepts: [ACC-109, ACC-110, ACC-111, ACC-112, ACC-113, ACC-114]
     depends_on: [T-201]
     write_scope: [src/research/competition, tests/research/competition]
     questions: [Q-006, Q-016, Q-041]
+    tests:
+      - tests/research/competition/test_acc109_category_tree.py
+      - tests/research/competition/test_acc110_category_estimates.py
+      - tests/research/competition/test_acc111_competitors.py
+      - tests/research/competition/test_acc112_estimated_sales_empty.py
+      - tests/research/competition/test_acc113_reviews.py
+      - tests/research/competition/test_acc114_review_empty_fallback.py
+      - tests/research/competition/test_competition_concurrency.py
     verify: |-
       python -m pytest -q tests/research/competition
       完成标准：全部关联 ACC 通过。校验类目深度、竞品估算标记与评论聚合，传入 ASIN 可复用，空评论有明示。
@@ -373,11 +409,19 @@ tasks:
       完成标准：全部关联 ACC 通过。用受控模拟动作核对审批与追加账本，跳步拒绝、并发批准仅一次生效、策略版本缺失不写单，按键可追溯。
   T-308:
     title: 创建待批采购单
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 40ad9ed，独立复核通过，待用户验收。
+      python -m pytest -q tests/supply/orders，77 项通过；python -m pytest -q，2307 项通过（0 failed）。
+      ACC-014 草稿创建待批 PO、同键重复返回同一 PO 且账本留痕；ACC-212 4800 元 auto 建议转单仍待采购经理批准且未批 ERP 写入为零；ACC-213 复核拒绝、并发唯一、意图占用释放、取消拦截、停止审计与接入守卫约束。
     accepts: [ACC-014, ACC-213, ACC-212]
     depends_on: [T-305, T-307]
     write_scope: [src/supply/orders, tests/supply/orders]
     questions: [Q-007, Q-014, Q-022, Q-023, Q-028, Q-031, Q-037, Q-039, Q-053, Q-073, Q-074, Q-080, Q-081]
+    tests:
+      - tests/supply/orders/test_acc014_create_po.py
+      - tests/supply/orders/test_acc212_auto_still_pending.py
+      - tests/supply/orders/test_acc213_po_boundaries.py
     verify: |-
       python -m pytest -q tests/supply/orders
       创建审批单时传入 PO 对应的店仓范围，控制面绑定受控 ERP 授权表（Q-074）。
