@@ -60,11 +60,19 @@ tasks:
       本轮独立复审定向 92 项通过。补验组合缺项、极端贡献率展示及 CLI 解码失败。
   T-104:
     title: 建立结算匹配快照
-    status: TODO
+    status: IN_REVIEW
     accepts: [ACC-031, ACC-312, ACC-313, ACC-314, ACC-315]
     depends_on: [T-103]
     write_scope: [src/finance/match, tests/finance/match]
     questions: [Q-005, Q-035, Q-036]
+    tests:
+      - tests/finance/match/test_acc031_match_and_differences.py
+      - tests/finance/match/test_acc312_row_expansion.py
+      - tests/finance/match/test_acc313_snapshot.py
+      - tests/finance/match/test_acc314_sign_semantics.py
+      - tests/finance/match/test_acc315_dual_basis.py
+      - tests/finance/match/test_match_boundaries.py
+      - tests/finance/match/test_snapshot_concurrency.py
     verify: |-
       python -m pytest -q tests/finance/match
       完成标准：全部关联 ACC 通过。复合键匹配无重复计费，同一截点复用快照，新增两条调整仅进入下一截点，不可比项有原因。
@@ -213,11 +221,17 @@ tasks:
       本轮独立复审定向 65 项通过。重验证店仓授权和并发幂等。
   T-303:
     title: 检测六类停止条件
-    status: TODO
+    status: IN_REVIEW
     accepts: [ACC-012, ACC-024, ACC-206]
     depends_on: [T-302]
     write_scope: [src/supply/stops, tests/supply/stops]
     questions: [Q-024, Q-025]
+    tests:
+      - tests/supply/stops/test_acc012_six_stops.py
+      - tests/supply/stops/test_acc024_messages.py
+      - tests/supply/stops/test_acc206_budget_precedence.py
+      - tests/supply/stops/test_boundaries.py
+      - tests/supply/stops/test_stops_concurrency.py
     verify: |-
       python -m pytest -q tests/supply/stops
       完成标准：全部关联 ACC 通过。分别触发六类停止原因，核对代码与可读提示，无新增草稿、PO 或 ERP 写入，超预算不减量。
@@ -267,11 +281,16 @@ tasks:
       本轮独立复审定向 92 项通过。补验未知动作输入隔离和并发分档诊断一致性。
   T-307:
     title: 验证审批状态迁移与账本
-    status: TODO
+    status: IN_REVIEW
     accepts: [ACC-026, ACC-221, ACC-222, ACC-223]
     depends_on: [T-306]
     write_scope: [src/supply/approval, tests/supply/approval]
     questions: [Q-007, Q-014, Q-027, Q-054]
+    tests:
+      - tests/supply/approval/test_acc026_state_machine_guard.py
+      - tests/supply/approval/test_acc221_transitions_and_concurrency.py
+      - tests/supply/approval/test_acc222_ledger_and_policy_version.py
+      - tests/supply/approval/test_acc223_traceability.py
     verify: |-
       python -m pytest -q tests/supply/approval
       完成标准：全部关联 ACC 通过。用受控模拟动作核对审批与追加账本，跳步拒绝、并发批准仅一次生效、策略版本缺失不写单，按键可追溯。
@@ -332,11 +351,19 @@ tasks:
       本轮独立复审定向 70 项通过。补验店铺、站点与活动标识的精确比较。
   T-402:
     title: 生成受权限约束的广告建议
-    status: TODO
+    status: IN_REVIEW
     accepts: [ACC-043, ACC-404, ACC-405, ACC-406, ACC-407, ACC-408]
     depends_on: [T-401, T-301]
     write_scope: [src/ads/proposals, tests/ads/proposals]
     questions: [Q-013, Q-014, Q-015, Q-032, Q-057, Q-058, Q-059]
+    tests:
+      - tests/ads/proposals/test_acc043_l2_actions.py
+      - tests/ads/proposals/test_acc404_low_sample.py
+      - tests/ads/proposals/test_acc405_self_approval.py
+      - tests/ads/proposals/test_acc406_aggregate_blocking.py
+      - tests/ads/proposals/test_acc407_proposal_sheet.py
+      - tests/ads/proposals/test_acc408_approval_status.py
+      - tests/ads/proposals/test_proposals_concurrency.py
     verify: |-
       python -m pytest -q tests/ads/proposals
       完成标准：全部关联 ACC 通过。点击 29 或订单 2 时拒绝断言，30 和 3 达到样本门槛。L2 禁止自审，获批也只出建议单，广告账户写入为零。
