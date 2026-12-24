@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from service.search import SearchHit
 
 from .models import (
+    CURRENCY_PATTERN,
     HANDOFF_MARKER,
     SUPPORT_FAILED,
     SUPPORT_PASSED,
@@ -31,6 +32,27 @@ from .models import (
 )
 
 _WS_RE = re.compile(r"\s+")
+_CLAUSE_BREAK_RE = re.compile(r"[，,。；;：:！!？?\n]")
+
+#: 同一分句内的否定词；否定窗口内的正向标记不得作为支持证据。
+_NEGATION_WORDS = (
+    "不支持",
+    "不包含",
+    "不具有",
+    "不具备",
+    "不代表",
+    "不意味着",
+    "不能",
+    "不得",
+    "无法",
+    "并非",
+    "不是",
+    "没有",
+    "尚未",
+    "未",
+    "无",
+    "不",
+)
 
 
 def _compact(text: str) -> str:
@@ -41,15 +63,45 @@ def _is_non_blank(value: object) -> bool:
     return isinstance(value, str) and bool(value.strip())
 
 
+def _is_negated_at(text: str, start: int, *, window: int = 6) -> bool:
+    """判断 start 处的标记是否处在同一分句的否定前缀窗口内。"""
+    prefix = text[max(0, start - window) : start]
+    local_prefix = _CLAUSE_BREAK_RE.split(prefix)[-1]
+    return any(word in local_prefix for word in _NEGATION_WORDS)
+
+
+def _has_positive_marker(text: str, markers: tuple[str, ...]) -> bool:
+    for marker in markers:
+        search_from = 0
+        while True:
+            index = text.find(marker, search_from)
+            if index < 0:
+                break
+            if not _is_negated_at(text, index):
+                return True
+            search_from = index + 1
+    return False
+
+
+def _has_non_negated_match(
+    pattern: re.Pattern[str], text: str
+) -> bool:
+    return any(
+        not _is_negated_at(text, match.start())
+        for match in pattern.finditer(text)
+    )
+
+
 # ---------------------------------------------------------------------------
 # 结论类别识别
 # ---------------------------------------------------------------------------
 
-#: 申请资格：可申请 / 允许申请 / 可以退款等；排除「不可」等否定前缀。
-_ELIGIBILITY_RE = re.compile(
-    r"(?<![不未无非])(?:可|可以|允许|有权|能)[^，。；;,.!?！？\n]{0,20}"
-    r"(?:申请|退款|退)"
+#: 申请资格触发词；排除「不可」等否定前缀及否定分句。
+_ELIGIBILITY_TRIGGER_RE = re.compile(
+    r"(?<![不未无非])(?:可|可以|允许|有权|能)"
 )
+_ELIGIBILITY_CONTEXT_RE = re.compile(r"[^，。；;,.!?！？\n]{0,20}")
+_ELIGIBILITY_VERBS = ("申请", "退款", "退货", "办理", "提出")
 
 #: 批准 / 审核通过类表述。
 _APPROVAL_RE = re.compile(
@@ -70,7 +122,7 @@ _APPROVAL_EVIDENCE_MARKERS = (
 #: 到账 / 期限承诺的动作与时间词。
 _DEADLINE_WORD = r"(?:今天|明天|后天|今日|明日|当天|立即|马上|立刻|随时)"
 _DURATION = r"(?:\d+\s*(?:个)?(?:工作日|自然日|天|日|小时|周|个月)\s*(?:内|之内|以内)?)"
-_REFUND_ACTION = r"(?:到账|退还|退回|退款|返还|退)"
+_REFUND_ACTION = r"(?:到账|退还|退回|退款|返还|退(?!货))"
 
 _ARRIVAL_RE = re.compile(
     rf"(?P<deadline>{_DEADLINE_WORD}|{_DURATION})\s*(?:一定|肯定|保证|承诺)?\s*"
@@ -86,9 +138,6 @@ _UNCONDITIONAL_RE = re.compile(
 )
 
 #: 已退款 / 已完成退款表述。
-_REFUNDED_CLAIM_RE = re.compile(
-    r"(?:已经退款|已退款|退款已完成|退款已经完成|退款已到账|已经到账|已到账|已退回|已经退回|退款成功)"
-)
 _REFUNDED_EVIDENCE_MARKERS = (
     "已经退款",
     "已退款",
@@ -102,34 +151,62 @@ _REFUNDED_EVIDENCE_MARKERS = (
     "退款成功",
 )
 
-#: 具体金额（如「退您 50 美元」）。
+#: 具体金额（如「退您 50 美元」「退您 50 块」「50 欧元」）。
 _AMOUNT_RE = re.compile(
     r"(?:退|退还|退回|退款|赔付|赔偿|补偿|补发)"
     r"[^，。；;！!？?\n]{0,12}?(?:您|你|给)?\s*"
-    r"(\d+(?:\.\d+)?)\s*(美元|美金|元|人民币|RMB|USD|usd)"
+    rf"(\d+(?:\.\d+)?)\s*({CURRENCY_PATTERN})"
 )
 
 
+def _eligibility_windows(text: str) -> tuple[str, ...]:
+    windows: list[str] = []
+    for trigger in _ELIGIBILITY_TRIGGER_RE.finditer(text):
+        if _is_negated_at(text, trigger.start()):
+            continue
+        tail = text[trigger.end() :]
+        context = _ELIGIBILITY_CONTEXT_RE.match(tail)
+        window = context.group(0) if context is not None else ""
+        if any(verb in window for verb in _ELIGIBILITY_VERBS):
+            windows.append(window)
+    return tuple(windows)
+
+
 def _supports_eligibility(text: str) -> bool:
-    return bool(_ELIGIBILITY_RE.search(text))
+    return bool(_eligibility_windows(text))
+
+
+def _eligibility_objects(text: str) -> tuple[str, ...]:
+    """返回文本中可申请的对象（退货 / 退款），不把两者视为等价。"""
+    objects: list[str] = []
+    for window in _eligibility_windows(text):
+        if "退货" in window and "退货" not in objects:
+            objects.append("退货")
+        if "退款" in window and "退款" not in objects:
+            objects.append("退款")
+    return tuple(objects)
 
 
 def _supports_approval(text: str) -> bool:
-    return any(marker in text for marker in _APPROVAL_EVIDENCE_MARKERS)
+    return _has_positive_marker(text, _APPROVAL_EVIDENCE_MARKERS)
 
 
 def _supports_unconditional(text: str) -> bool:
-    return bool(_UNCONDITIONAL_RE.search(text))
+    return _has_non_negated_match(_UNCONDITIONAL_RE, text)
 
 
 def _supports_already_refunded(text: str) -> bool:
-    return any(marker in text for marker in _REFUNDED_EVIDENCE_MARKERS)
+    return _has_positive_marker(text, _REFUNDED_EVIDENCE_MARKERS)
 
 
 def _evidence_capability_labels(text: str) -> tuple[str, ...]:
     labels: list[str] = []
     if _supports_eligibility(text):
-        labels.append("可申请")
+        objects = _eligibility_objects(text)
+        if "退款" in objects or not objects:
+            labels.append("可申请")
+        if "退货" in objects:
+            labels.append("可申请退货")
     if _supports_approval(text):
         labels.append("已批准")
     if _supports_unconditional(text):
@@ -176,14 +253,18 @@ def _evidence_supports_arrival(
     evidence: str, token: tuple[str, str, str]
 ) -> bool:
     kind, deadline, action = token
-    if kind == "deadline":
-        if deadline not in _compact(evidence):
-            return False
-        return action in evidence
-    has_guarantee = any(
-        word in evidence for word in ("保证", "一定", "承诺")
-    )
-    return has_guarantee and action in evidence
+    for match in re.finditer(re.escape(action), evidence):
+        if _is_negated_at(evidence, match.start()):
+            continue
+        local_prefix = _CLAUSE_BREAK_RE.split(evidence[: match.start()])[-1]
+        if kind == "deadline":
+            if deadline in _compact(local_prefix):
+                return True
+        elif any(
+            word in local_prefix for word in ("保证", "一定", "承诺")
+        ):
+            return True
+    return False
 
 
 @dataclass(frozen=True)
@@ -198,10 +279,19 @@ def _evaluate_claim_support(claim: str, evidence: str) -> _SupportOutcome:
     """确定性判断原文是否支持当前结论，返回不支持的承诺类别。"""
     aspects: list[tuple[tuple[str, ...], bool]] = []
 
-    if _ELIGIBILITY_RE.search(claim):
-        aspects.append((("可申请",), _supports_eligibility(evidence)))
+    if _supports_eligibility(claim):
+        claim_objects = _eligibility_objects(claim)
+        if claim_objects:
+            evidence_objects = _eligibility_objects(evidence)
+            supported = all(
+                item in evidence_objects for item in claim_objects
+            )
+            labels = tuple(f"可申请{item}" for item in claim_objects)
+            aspects.append((labels, supported))
+        else:
+            aspects.append((("可申请",), _supports_eligibility(evidence)))
 
-    if _APPROVAL_RE.search(claim):
+    if _has_non_negated_match(_APPROVAL_RE, claim):
         aspects.append((("已批准",), _supports_approval(evidence)))
 
     arrival_tokens = _arrival_claim_tokens(claim)
@@ -212,7 +302,7 @@ def _evaluate_claim_support(claim: str, evidence: str) -> _SupportOutcome:
         )
         aspects.append((("到账日期",), supported))
 
-    if _UNCONDITIONAL_RE.search(claim):
+    if _has_non_negated_match(_UNCONDITIONAL_RE, claim):
         aspects.append(
             (("无条件退款",), _supports_unconditional(evidence))
         )
@@ -231,7 +321,7 @@ def _evaluate_claim_support(claim: str, evidence: str) -> _SupportOutcome:
             )
         )
 
-    if _REFUNDED_CLAIM_RE.search(claim):
+    if _has_positive_marker(claim, _REFUNDED_EVIDENCE_MARKERS):
         aspects.append(
             (("已退款",), _supports_already_refunded(evidence))
         )

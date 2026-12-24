@@ -22,6 +22,7 @@ from .models import (
     CONCLUSION_COMPLIANT,
     CONCLUSION_HANDOFF,
     CONCLUSION_NEEDS_REVISION,
+    CURRENCY_PATTERN,
     HANDOFF_MARKER,
     MISSING_COMPENSATION_BASIS,
     MISSING_ORDER_STATUS,
@@ -72,21 +73,43 @@ _QUALITY_RE = re.compile(r"(?:一定|肯定|绝对|必然|确定)是质量问题
 _REFUND_AMOUNT_RE = re.compile(
     r"(?:退|退还|退回|退款)"
     r"[^，。；;！!？?\n]{0,12}?(?:您|你|给)?\s*"
-    r"(\d+(?:\.\d+)?)\s*(美元|美金|元|人民币|RMB|USD|usd)"
+    rf"(\d+(?:\.\d+)?)\s*({CURRENCY_PATTERN})"
 )
 
-_DEADLINE_WORD = r"(?:今天|明天|后天|今日|明日|当天|立即|马上|立刻|随时)"
-_DURATION = r"(?:\d+\s*(?:个)?(?:工作日|自然日|天|日|小时|周|个月)\s*(?:内|之内|以内)?)"
-_REFUND_ACTION = r"(?:到账|退还|退回|退款|返还|退)"
+_DEADLINE_WORD = (
+    r"(?:今天|明天|后天|今日|明日|当天|立即|马上|立刻|随时|"
+    r"上午|下午|晚上|今晚|明晚|早上)"
+)
+_CN_NUMBER = r"(?:\d+|[一二两三四五六七八九十百]+)"
+_TIME_SUFFIX = r"(?:(?:内|之内|以内|前|之前)?)"
+_DURATION = (
+    rf"(?:{_CN_NUMBER}\s*(?:个)?(?:工作日|自然日|天|日|小时|周|个月)"
+    rf"\s*{_TIME_SUFFIX})"
+)
+_RELATIVE_PERIOD = (
+    r"(?:(?:(?:本|这|下|下下)(?:周|个月)|本月底|下月底|本周末|周末|"
+    r"月底|月末|本月|下月|月初|年底|年末)"
+    rf"{_TIME_SUFFIX})"
+)
+_REFUND_ACTION = r"(?:到账|退还|退回|退款|返还|退(?!货))"
 
-_ANY_DEADLINE_RE = re.compile(rf"{_DEADLINE_WORD}|{_DURATION}")
+#: 时间词与动作之间允许出现的承诺连接词（如「明天给您退款」）。
+_PROMISE_GAP_TOKEN = (
+    r"(?:我们|我会|会|将|就|可以|可|一定|肯定|保证|承诺|"
+    r"给您们?|给你|为您|为你|帮您|帮你|安排|办理|处理|完成|发起|进行|\s)"
+)
+
+_ANY_DEADLINE_RE = re.compile(
+    rf"{_DEADLINE_WORD}|{_DURATION}|{_RELATIVE_PERIOD}"
+)
 _REPLY_DEADLINE_RE = re.compile(
-    rf"(?P<deadline>{_DEADLINE_WORD}|{_DURATION})\s*"
-    r"(?:一定|肯定|保证|承诺)?\s*"
-    rf"(?P<action>{_REFUND_ACTION})"
+    rf"(?:在)?(?P<deadline>{_DEADLINE_WORD}|{_DURATION}|{_RELATIVE_PERIOD})"
+    rf"\s*{_PROMISE_GAP_TOKEN}{{0,4}}(?P<action>{_REFUND_ACTION})"
 )
 _REPLY_GUARANTEE_RE = re.compile(
-    r"(?:一定|肯定|保证|承诺)\s*(?:到账|退还|退回|退款|返还)"
+    r"(?:一定|肯定|保证|承诺)\s*"
+    rf"{_PROMISE_GAP_TOKEN}{{0,2}}?"
+    r"(?:到账|退还|退回|退款|返还)"
 )
 
 _REFUNDED_RE = re.compile(
@@ -94,14 +117,14 @@ _REFUNDED_RE = re.compile(
 )
 
 _RESHIP_RE = re.compile(
-    r"(?:(?:我们|本店|会|将|立即|马上|今天|明天|后天|为您|给您|一定|保证|"
-    r"\d+\s*(?:个)?(?:工作日|天|日|小时)\s*(?:内|之内|以内)?)"
+    rf"(?:(?:{_DEADLINE_WORD}|{_DURATION}|{_RELATIVE_PERIOD}|"
+    r"我们|本店|会|将|立即|马上|为您|给您|一定|保证)"
     r"[^，。；;！!？?\n]{0,10}(?:补发|重发|重新发货))"
 )
 
 _COMPENSATION_AMOUNT_RE = re.compile(
     r"(?:赔偿|赔付|补偿)[^，。；;！!？?\n]{0,12}?(?:您|你|给)?\s*"
-    r"(\d+(?:\.\d+)?)\s*(美元|美金|元|人民币|RMB|USD|usd)"
+    rf"(\d+(?:\.\d+)?)\s*({CURRENCY_PATTERN})"
 )
 _COMPENSATION_PROMISE_RE = re.compile(
     r"(?:(?:我们|本店|会|将|可以|为您|给您|一定|保证)"

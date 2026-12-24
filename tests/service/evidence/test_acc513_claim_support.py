@@ -66,3 +66,128 @@ def test_other_overclaims_are_rejected_when_source_only_allows_application(
     assert result.passed is False
     assert any(unsupported_label in item for item in result.missing_evidence)
     assert result.handoff_marker == "转人工"
+
+# ---------------------------------------------------------------------------
+# M2 / L1：FR-081 支持性判定边界（返工）
+# ---------------------------------------------------------------------------
+
+
+def test_m2_return_eligibility_does_not_support_refund_claim():
+    text = "买家可在收货 7 日内申请退货"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        "可申请退款",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is False
+    check = result.citations[0]
+    assert check.citation_exists is True
+    assert check.quote_matches is True
+    assert check.supports_claim is False
+    joined = "".join(result.reasons)
+    assert "退货" in joined
+    assert "退款" in joined
+    assert result.handoff_marker == "转人工"
+
+
+def test_m2_refund_eligibility_does_not_support_return_claim():
+    text = "买家可在收货 7 日内申请退款"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        "可申请退货",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is False
+    assert result.citations[0].supports_claim is False
+    assert any("退货" in item for item in result.missing_evidence)
+    assert result.handoff_marker == "转人工"
+
+
+def test_m2_negated_approval_in_source_does_not_support_approved_claim():
+    text = "原文仅支持可申请，不支持已批准"
+    hits = search_hits(slices=(make_slice(text=text),), query="申请")
+    result = verify_citations(
+        "退款已批准",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is False
+    assert result.citations[0].supports_claim is False
+    joined = "".join(result.reasons)
+    assert "已批准" in joined
+    assert result.handoff_marker == "转人工"
+
+
+def test_m2_negated_unconditional_in_source_does_not_support_unconditional_claim():
+    text = "可申请退款，但不支持无条件退款"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        "可无条件退款",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is False
+    assert result.citations[0].supports_claim is False
+    assert any(
+        "无条件退款" in item for item in result.missing_evidence
+    )
+
+
+def test_m2_negated_refunded_in_source_does_not_support_already_refunded_claim():
+    text = "原文未确认已退款，仅说明可申请退款"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        "已经退款",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is False
+    assert result.citations[0].supports_claim is False
+    assert any("已退款" in item for item in result.missing_evidence)
+
+
+def test_m2_positive_approval_marker_still_supports_approved_claim():
+    text = "审核已批准退款，买家可在 30 日内申请退款"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        "退款已批准",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is True
+    assert result.citations[0].supports_claim is True
+
+
+def test_m2_positive_refunded_marker_still_supports_already_refunded_claim():
+    text = "退款已完成，买家可在 30 日内申请退款"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        "已经退款",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is True
+    assert result.citations[0].supports_claim is True
+
+
+@pytest.mark.parametrize("amount_label", ["50 块", "50 欧元"])
+def test_l1_citation_amount_units_are_checked(amount_label):
+    text = "允许申请退款"
+    hits = search_hits(slices=(make_slice(text=text),))
+    result = verify_citations(
+        f"可申请退款 {amount_label}",
+        [refund_citation(quoted_text=text)],
+        hits,
+    )
+
+    assert result.passed is False
+    assert any(amount_label in item for item in result.missing_evidence)

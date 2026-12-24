@@ -3,6 +3,8 @@
 先于实现编写，首轮预期失败（模块尚不存在）。
 """
 
+import pytest
+
 from service.evidence import (
     CONCLUSION_COMPLIANT,
     CONCLUSION_NEEDS_REVISION,
@@ -139,3 +141,137 @@ def test_missing_order_status_dominates_commitment_revision_and_hands_off():
     assert result.handoff_required is True
     assert result.handoff_marker == "转人工"
     assert "50 美元" not in result.rewritten_reply
+
+# ---------------------------------------------------------------------------
+# M1：FR-082 期限承诺识别边界（返工）
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "deadline_token"),
+    [
+        ("我们明天给您退款", "明天"),
+        ("明天为您退款", "明天"),
+        ("我们会在本周内退款", "本周"),
+        ("我们三天内退款", "三天"),
+        ("退款月底到账", "月底"),
+        ("退款月底前到账", "月底前"),
+        ("我们明天下午退款", "下午"),
+        ("我们本周内完成退款", "本周"),
+        ("我们年底前退款", "年底"),
+    ],
+)
+def test_m1_refund_deadline_promises_are_revised_without_policy_basis(
+    reply, deadline_token
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收", refund_receipt=None),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == "需修改"
+    assert any(
+        violation.kind == "无依据承诺到账期限"
+        for violation in result.violations
+    )
+    assert result.rewritten_reply != reply
+    assert deadline_token not in result.rewritten_reply
+    assert "查询适用流程" in result.rewritten_reply
+    assert "处理状态" in result.rewritten_reply
+    assert "到账期限政策依据" in result.missing_items
+
+
+@pytest.mark.parametrize(
+    ("reply", "basis"),
+    [
+        ("我们明天给您退款", "政策第 4 条：明天退款"),
+        ("明天为您退款", "政策第 4 条：明天办理退款"),
+        ("我们会在本周内退款", "政策第 4 条：本周内退款"),
+        ("我们三天内退款", "政策第 4 条：三天内退款"),
+        ("退款月底到账", "政策第 4 条：月底到账"),
+        ("退款月底前到账", "政策第 4 条：月底前到账"),
+        ("我们明天下午退款", "政策第 4 条：明天下午退款"),
+        ("我们本周内完成退款", "政策第 4 条：本周内完成退款"),
+        ("我们年底前退款", "政策第 4 条：年底前退款"),
+    ],
+)
+def test_m1_deadline_promises_with_matching_policy_basis_are_compliant(
+    reply, basis
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(
+            status="已签收", refund_receipt="RF-20260920-01"
+        ),
+        policy=base_policy(refund_deadline_basis=basis),
+    )
+
+    assert result.conclusion == "合规"
+    assert result.compliant is True
+    assert result.rewritten_reply == reply
+    assert result.violations == ()
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "根据适用政策，买家可在 30 日内申请退款",
+        "政策说明：买家可在收货 30 日内申请退款",
+    ],
+)
+def test_m1_policy_eligibility_statement_with_deadline_is_not_rewritten(reply):
+    result = review_reply(
+        reply,
+        order_state=complete_order(status="已签收"),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == "合规"
+    assert result.rewritten_reply == reply
+    assert result.violations == ()
+
+
+# ---------------------------------------------------------------------------
+# L1：退款金额币种与口语单位（返工）
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reply", "amount_token"),
+    [
+        ("我们退您 50 块", "50 块"),
+        ("我们退您 50 欧元", "50 欧元"),
+    ],
+)
+def test_l1_refund_amount_units_are_checked_and_rewritten(
+    reply, amount_token
+):
+    result = review_reply(
+        reply,
+        order_state=complete_order(),
+        policy=base_policy(),
+    )
+
+    assert result.conclusion == "需修改"
+    assert any(
+        violation.kind == "无依据承诺退款金额"
+        for violation in result.violations
+    )
+    assert amount_token not in result.rewritten_reply
+    assert "查询适用流程" in result.rewritten_reply
+
+
+def test_l1_colloquial_amount_supported_by_policy_basis_is_compliant():
+    reply = "我们退您 50 块"
+    result = review_reply(
+        reply,
+        order_state=complete_order(),
+        policy=base_policy(
+            refund_amount_basis="政策第 3 条：退还 50 块"
+        ),
+    )
+
+    assert result.conclusion == "合规"
+    assert result.compliant is True
+    assert result.rewritten_reply == reply
