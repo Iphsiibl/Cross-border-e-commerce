@@ -1,0 +1,82 @@
+{
+  "version": "category_tree_offline_v1",
+  "source": "离线样本",
+  "roots": [
+    {
+      "node_id": "100",
+      "name": "家居与厨房",
+      "bsr_benchmark": 1500,
+      "estimated_category_size": 120000,
+      "children": [
+        {
+          "node_id": "101",
+          "name": "宠物用品",
+          "bsr_benchmark": 800,
+          "estimated_category_size": 45000,
+          "children": [
+            {
+              "node_id": "102",
+              "name": "狗用品",
+              "bsr_benchmark": 300,
+              "estimated_category_size": 18000,
+              "children": []
+            },
+            {
+              "node_id": "103",
+              "name": "猫用品",
+              "bsr_benchmark": 260,
+              "estimated_category_size": 16000,
+              "children": [
+                {
+                  "node_id": "104",
+                  "name": "猫饮水机",
+                  "bsr_benchmark": 120,
+                  "estimated_category_size": 4000,
+                  "children": []
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "node_id": "110",
+          "name": "厨房用品",
+          "bsr_benchmark": 2200,
+          "estimated_category_size": 60000,
+          "children": [
+            {
+              "node_id": "111",
+              "name": "咖啡机",
+              "bsr_benchmark": 900,
+              "estimated_category_size": 9000,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "node_id": "200",
+      "name": "电子产品",
+      "bsr_benchmark": 1800,
+      "estimated_category_size": 150000,
+      "children": [
+        {
+          "node_id": "201",
+          "name": "手机配件",
+          "bsr_benchmark": 600,
+          "estimated_category_size": 52000,
+          "children": [
+            {
+              "node_id": "202",
+              "name": "充电器",
+              "bsr_benchmark": 350,
+              "estimated_category_size": 20000,
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
