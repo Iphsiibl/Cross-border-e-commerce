@@ -62,6 +62,19 @@ def test_acc314_missing_sign_semantics_stops_reconciliation(semantics):
     assert any("金额符号语义" in reason for reason in payload["stop_reasons"])
 
 
+@pytest.mark.parametrize("semantics", [(None, "未知"), ("未知", None)])
+def test_missing_sign_always_stops_even_with_another_invalid_row(semantics):
+    store = ReconciliationStore(settlements=[
+        SettlementDetail(f"S{i}", "O1", "结算", "USD", "2026-09", "10", sign)
+        for i, sign in enumerate(semantics)
+    ])
+    result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
+    assert result.status == "stopped" and result.required_items == ("sign_semantics",)
+    assert not result.matched and not result.differences
+    reasons = "".join(result.stop_reasons)
+    assert "S0" in reasons and "S1" in reasons and "未提供" in reasons and "无效" in reasons
+
+
 def test_acc314_missing_on_one_record_stops_whole_reconciliation():
     store = ReconciliationStore(
         orders=[
@@ -154,9 +167,23 @@ def test_acc314_refund_deduction_matches_negative_expected():
     )
     result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
     assert result.status == "reconciled"
-    row = result.differences[0]
+    assert result.differences == ()
+    row = result.matched[0]
     assert row.actual == Decimal("-115")
     assert row.difference == Decimal("0")
+
+
+def test_q076_positive_refund_expected_is_rejected():
+    with pytest.raises(ValueError, match="退款"):
+        OrderDetail("ORD-R", "O1", "退款", "USD", "2026-09", "100")
+
+
+def test_q076_refund_shortfall_is_positive():
+    store = ReconciliationStore(
+        [OrderDetail("ORD-R", "O1", "退款", "USD", "2026-09", "-100")],
+        [SettlementDetail("SET-R", "O1", "退款", "USD", "2026-09", "90", "扣")],
+    )
+    assert reconcile_snapshot(store.create_snapshot("2026-09-30")).differences[0].difference == 10
 
 
 def test_acc314_invalid_sign_semantics_is_rejected():

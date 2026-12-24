@@ -5,6 +5,8 @@
 2 条调整被纳入且输出来源快照标识不同；同一截点重复创建快照返回同一标识。
 """
 
+import pytest
+
 from finance.match import (
     OrderDetail,
     ReconciliationStore,
@@ -39,6 +41,30 @@ def _base_store():
             )
         ],
     )
+
+
+def test_uncached_older_cutoff_cannot_capture_later_arrivals():
+    store = _base_store()
+    first = store.create_snapshot("2026-10-01")
+    store.append_settlement(SettlementDetail("ADJ", "O1", "调整", "USD", "2026-09", "5", "扣"))
+    with pytest.raises(ValueError, match="历史"):
+        store.create_snapshot("2026-09-30")
+    assert store.snapshot_ids == (first.snapshot_id,)
+    assert len(store.create_snapshot("2026-10-02").settlements) == 2
+    assert store.create_snapshot("2026-10-01") is first
+
+
+def test_snapshot_id_distinguishes_source_data_and_scope():
+    cutoff = "2026-09-30"
+    first = _base_store().create_snapshot(cutoff)
+    assert first.snapshot_id != ReconciliationStore().create_snapshot(cutoff).snapshot_id
+    ids = {
+        ReconciliationStore(first.orders, first.settlements, dataset_id=dataset, scope_id=scope)
+        .create_snapshot(cutoff).snapshot_id
+        for dataset, scope in [("A", "shop1"), ("B", "shop1"), ("A", "shop2")]
+    }
+    assert len(ids) == 3
+    assert all("shop" not in value for value in ids)
 
 
 def test_acc313_same_cutoff_reuses_snapshot_and_is_immutable():

@@ -100,4 +100,6 @@ def require_registered_release(
         )
     if not _release_is_complete(release):
         raise PolicyVersionError(_invalid_release_message(version))
+    if version == POLICY_VERSION and release != POLICY_RELEASE:
+        raise PolicyVersionError("发布清单内容与已登记的不可变策略版本不一致，禁止写入")
     return version

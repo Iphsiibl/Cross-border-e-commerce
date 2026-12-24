@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import pytest
 
-from access.scope import PermissionDenied
+from dataclasses import replace
+from access.scope import ErpRegistry, ErpAuthorization, PermissionDenied
 from supply.approval import (
     ApprovalError,
     ApprovalState,
@@ -40,6 +41,72 @@ def create_single_node_draft(control: ControlPlane, *, initiator=PLANNER):
         idempotency_key="K1",
         risk_level=RiskLevel.LOW,
     )
+
+
+def test_q074_only_initiator_can_submit():
+    control = ControlPlane()
+    approval = create_single_node_draft(control)
+    with pytest.raises(PermissionDenied, match="发起人"):
+        control.submit(approval.approval_id, PLANNER_TWO)
+    assert control.records == ()
+    assert control.get_approval(approval.approval_id) == approval
+    assert control.submit(approval.approval_id, PLANNER).state is ApprovalState.PENDING
+
+
+@pytest.mark.parametrize("grants, interfaces, permitted", [
+    (None, set(), False),
+    ({"STORE-A"}, {"erp_write"}, False),
+    ({("STORE-A", "W1")}, set(), False),
+    ({("STORE-A", "W1")}, {"erp_write"}, True),
+])
+def test_q074_execution_rechecks_exact_scope_and_erp(grants, interfaces, permitted):
+    scope = ("STORE-A", "W1")
+    initiator = replace(PLANNER, stores={scope})
+    actor = replace(PLANNER_TWO, stores={scope})
+    mapping = {initiator.identity_id: ErpAuthorization({scope}, {"erp_write"})}
+    if grants is not None:
+        mapping[actor.identity_id] = ErpAuthorization(grants, interfaces)
+    control = ControlPlane(erp_registry=ErpRegistry(mapping))
+    approval = control.create_approval(
+        initiator=initiator, required_nodes=(PURCHASE_MANAGER,), object_ref="PO-1", scope=scope,
+        risk_level=RiskLevel.LOW, idempotency_key="K1",
+    )
+    control.submit(approval.approval_id, initiator)
+    approved = control.approve(approval.approval_id, replace(PM_ALICE, stores={scope}))
+    before = control.records
+    erp = SimulatedErp()
+    with pytest.raises(PermissionDenied):
+        control.execute(approval.approval_id, PLANNER_TWO, erp_writer=erp.write)
+    if permitted:
+        assert control.execute(approval.approval_id, actor, erp_writer=erp.write).state is ApprovalState.EXECUTED
+        assert erp.writes == [approved]
+    else:
+        with pytest.raises(PermissionDenied):
+            control.execute(approval.approval_id, actor, erp_writer=erp.write)
+        assert control.get_approval(approval.approval_id) == approved
+        assert control.records == before
+        assert erp.writes == []
+
+
+@pytest.mark.parametrize("scope, registry", [
+    (None, ErpRegistry({PLANNER.identity_id: ErpAuthorization({"STORE-A"}, {"erp_write"})})),
+    ("STORE-A", None),
+])
+def test_q074_missing_scope_or_registry_blocks_erp(scope, registry):
+    control = ControlPlane(erp_registry=registry)
+    approval = control.create_approval(
+        initiator=PLANNER, required_nodes=(PURCHASE_MANAGER,), object_ref="PO-1", scope=scope,
+        risk_level=RiskLevel.LOW, idempotency_key="K1",
+    )
+    control.submit(approval.approval_id, PLANNER)
+    approved = control.approve(approval.approval_id, PM_ALICE)
+    before = control.records
+    erp = SimulatedErp()
+    with pytest.raises(PermissionDenied):
+        control.execute(approval.approval_id, PLANNER, erp_writer=erp.write)
+    assert control.get_approval(approval.approval_id) == approved
+    assert control.records == before
+    assert erp.writes == []
 
 
 def test_acc026_execute_from_draft_raises_readable_error_and_leaves_no_erp_write():

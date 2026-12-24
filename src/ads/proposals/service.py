@@ -78,8 +78,7 @@ class SimulatedAdAccount:
 
 
 def _actor_id(identity: object) -> str | None:
-    value = getattr(identity, "identity_id", None)
-    return value if isinstance(value, str) and value.strip() else None
+    return identity.identity_id if isinstance(identity, ControlledIdentity) else None
 
 
 def _validate_text_fields(request: ProposalRequest) -> None:
@@ -255,7 +254,7 @@ class AdProposalService:
                     approved=False,
                     reason=reason,
                     alternative="提交获授权且非发起人的广告负责人审批",
-                    proposal=proposal,
+                    proposal=None,
                 )
 
             if proposal.status is not ProposalStatus.PENDING:
@@ -319,7 +318,7 @@ class AdProposalService:
                     rejected=True,
                     reason=reason,
                     alternative="由有运行权限的受控身份发起",
-                    proposal=proposal,
+                    proposal=None,
                 )
 
             if proposal.status is not ProposalStatus.APPROVED_PENDING_EXTERNAL:

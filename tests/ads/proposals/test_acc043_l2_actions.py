@@ -108,6 +108,7 @@ def test_unauthorized_actor_cannot_request_action_even_after_approval():
     assert result.delivered is False
     assert result.reason is not None
     assert "无权限" in result.reason
+    assert result.proposal is None
     assert account.write_count == 0
 
 
@@ -125,7 +126,18 @@ def test_self_reported_forged_actor_cannot_request_action():
     assert result.rejected is True
     assert result.reason is not None
     assert "无权限" in result.reason or "身份" in result.reason
+    assert result.proposal is None
     assert account.write_count == 0
+
+
+def test_unknown_identity_never_receives_proposal_or_audit_attribution():
+    service = AdProposalService()
+    proposal = service.create_proposal(make_proposal_request(), initiator=ads_operator())
+    assert service.request_action(proposal.proposal_id, actor=None).proposal is None
+    assert service.approve_proposal(proposal.proposal_id, approver=None).proposal is None
+    assert all(event.actor_id is None for event in service.audit_entries[1:])
+    assert service.get_proposal(proposal.proposal_id, reader=ads_operator()) == proposal
+    assert service.ad_account.write_count == 0
 
 
 def test_request_action_for_missing_proposal_is_rejected_without_writes():

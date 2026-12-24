@@ -98,7 +98,8 @@ def test_acc315_received_not_aligned_marks_incomparable_pending_review(agent_bri
     assert "折后金额 950.00" in comparison.explanation
     assert "不可比，待核对" in comparison.explanation
     assert "仅在该假设下成立" not in comparison.explanation
-    assert comparison.difference == Decimal("200")
+    assert comparison.difference is None
+    assert comparison.to_dict()["difference"] is None
     assert comparison.to_dict()["mark"] == "不可比，待核对"
     assert comparison.to_dict()["comparable"] is False
 
@@ -131,15 +132,31 @@ def test_acc315_currency_mismatch_is_incomparable_with_reason(agent_bridge):
     assert "不可比，待核对" in comparison.explanation
 
 
-def test_acc315_period_mismatch_is_rejected(agent_bridge):
+def test_matching_request_and_erp_cannot_relabel_bridge_from_other_month():
+    bridge = calculate_profit_bridge(_amounts(), as_of="2026-09-30")
+    erp = ErpProfitSummary("2026-10", "USD", "530", "950")
+    result = compare_profit_bases(bridge, erp, period="2026-10")
+    assert not result.comparable and result.difference is None
+    assert result.agent_profit == 300 and result.erp_profit == 530
+    assert result.mark == "不可比，待核对" and "观察日" in result.explanation
+
+
+def test_explicit_bridge_period_checked_independently_of_observation_day(agent_bridge):
+    erp = ErpProfitSummary("2026-09", "USD", "530", "950")
+    result = compare_profit_bases(agent_bridge, erp, period="2026-09", agent_period="2026-08")
+    assert not result.comparable and "2026-08" in result.explanation
+    assert result.difference is None
+
+
+def test_acc315_period_mismatch_is_incomparable(agent_bridge):
     summary = ErpProfitSummary(
         period="2026-10",
         currency="USD",
         sales_profit="530",
         received_amount="950",
     )
-    with pytest.raises(ValueError, match="同一周期"):
-        compare_profit_bases(agent_bridge, summary, period="2026-09")
+    result = compare_profit_bases(agent_bridge, summary, period="2026-09")
+    assert result.difference is None and "周期" in result.explanation
 
 
 def test_acc315_incomplete_bridge_cannot_compare():
@@ -152,8 +169,44 @@ def test_acc315_incomplete_bridge_cannot_compare():
         sales_profit="530",
         received_amount="950",
     )
-    with pytest.raises(ValueError, match="利润桥"):
-        compare_profit_bases(incomplete, summary, period="2026-09")
+    result = compare_profit_bases(incomplete, summary, period="2026-09")
+    assert result.agent_profit is None and result.difference is None
+    assert result.erp_profit == 530 and "商品成本" in result.explanation
+    assert result.to_dict()["columns"][0]["value"] is None
+
+
+def test_q078_missing_discount_keeps_erp_column():
+    bridge = calculate_profit_bridge([item for item in _amounts() if item.name != "折扣"], as_of="2026-09-01")
+    result = compare_profit_bases(bridge, ErpProfitSummary("2026-09", "USD", "530", "950"), period="2026-09")
+    assert result.mark == "不可比，待核对"
+    assert result.agent_profit is None and result.difference is None
+    assert result.erp_profit == 530 and "折扣" in result.explanation
+
+
+def test_q078_unverified_cross_period_refund_blocks_arithmetic(agent_bridge):
+    summary = ErpProfitSummary("2026-09", "USD", "530", "950", refund_periods=(("2026-08", "2026-09"),))
+    result = compare_profit_bases(agent_bridge, summary, period="2026-09")
+    assert result.mark == "不可比，待核对"
+    assert result.difference is None and result.difference_cents is None
+    assert "2026-08" in result.explanation and "2026-09" in result.explanation
+
+
+def test_q078_verified_refund_preserves_periods_and_allows_comparison(agent_bridge):
+    summary = ErpProfitSummary(
+        "2026-09", "USD", "530", "950",
+        refund_periods=(("2026-08", "2026-09"),),
+        refund_attribution_evidence="核对单 R1",
+    )
+    result = compare_profit_bases(agent_bridge, summary, period="2026-09")
+    assert result.comparable and result.difference == 230
+    assert result.to_dict()["refund_periods"] == [["2026-08", "2026-09"]]
+
+
+def test_q078_mismatched_fee_total_requires_review(agent_bridge):
+    summary = ErpProfitSummary("2026-09", "USD", "510", "950")
+    result = compare_profit_bases(agent_bridge, summary, period="2026-09")
+    assert result.difference == 210 and result.mark == "待核对"
+    assert "不一致" in result.explanation
 
 
 def test_acc315_erp_summary_amount_respects_money_contract():

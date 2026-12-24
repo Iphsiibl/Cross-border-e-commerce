@@ -8,8 +8,8 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Sequence
+from collections import Counter, defaultdict
+from collections.abc import Sequence, Iterator
 from decimal import Decimal
 
 from finance.precision import sum_amounts
@@ -31,7 +31,7 @@ from .model import (
 )
 
 _KEY_MISSING_PREFIX = "匹配键缺失："
-_EXPANSION_NOTE = "同一订单对应多条明细（行膨胀）：已逐条匹配并分别比较，不汇总相减"
+_EXPANSION_NOTE = "同一订单对应多条明细（行膨胀）：按可核实的明细逐条比较，不汇总相减"
 
 
 def _key_problem_fields(record: OrderDetail | SettlementDetail) -> tuple[str, ...]:
@@ -67,14 +67,50 @@ def _clean_rate_version(value: str | None) -> str | None:
     return stripped or None
 
 
-def _rate_version(
-    order: OrderDetail, settlement: SettlementDetail
-) -> str | None:
-    """适用费率版本优先取结算明细，其次取订单明细；两者都缺视为缺费率版本。"""
+def _rate_version(order: OrderDetail, settlement: SettlementDetail) -> str | None:
+    order_version = _clean_rate_version(order.rate_version)
     settlement_version = _clean_rate_version(settlement.rate_version)
-    if settlement_version is not None:
+    if order_version and settlement_version:
+        return order_version if order_version == settlement_version else None
+    if order_version and _optional_text(order.rate_evidence):
+        return order_version
+    if settlement_version and _optional_text(settlement.rate_evidence):
         return settlement_version
-    return _clean_rate_version(order.rate_version)
+    return None
+
+
+def _pair_details(
+    orders: list[OrderDetail],
+    settlements: list[SettlementDetail],
+    unmatched: list[UnmatchedDetail],
+) -> Iterator[tuple[OrderDetail, SettlementDetail]]:
+    multiple = len(orders) > 1 or len(settlements) > 1
+    by_order = defaultdict(list)
+    by_settlement = defaultdict(list)
+    for order in orders:
+        by_order[_optional_text(order.detail_id)].append(order)
+    for settlement in settlements:
+        by_settlement[_optional_text(settlement.detail_id)].append(settlement)
+    for detail_id in sorted(by_order.keys() | by_settlement.keys(), key=lambda value: value or ""):
+        left = by_order[detail_id]
+        right = by_settlement[detail_id]
+        if not orders:
+            reason = "未找到匹配的订单明细"
+        elif not settlements:
+            reason = "未找到匹配的结算明细"
+        elif multiple and detail_id is None:
+            reason = "行膨胀：缺共同明细标识，无法确定对应关系"
+        elif len(left) > 1 or len(right) > 1:
+            reason = "行膨胀：共同明细标识重复，无法唯一配对"
+        elif not left or not right:
+            reason = "行膨胀：未找到对应明细标识" if multiple else "明细标识不一致或缺失"
+        else:
+            yield left[0], right[0]
+            continue
+        for order in left:
+            unmatched.append(_unmatched_record("order", order, order.expected_amount, [reason]))
+        for settlement in right:
+            unmatched.append(_unmatched_record("settlement", settlement, settlement.amount, [reason]))
 
 
 def _stopped(snapshot: ReconciliationSnapshot, reason: str) -> ReconciliationResult:
@@ -94,20 +130,23 @@ def _stopped(snapshot: ReconciliationSnapshot, reason: str) -> ReconciliationRes
 
 def _check_sign_semantics(snapshot: ReconciliationSnapshot) -> ReconciliationResult | None:
     missing: list[str] = []
+    invalid: list[str] = []
     for record in snapshot.settlements:
         semantics = record.sign_semantics
         if semantics is None or (isinstance(semantics, str) and not semantics.strip()):
             missing.append(record.record_id)
         elif not isinstance(semantics, str) or semantics not in VALID_SIGN_SEMANTICS:
-            raise ValueError(
-                f"结算明细 {record.record_id} 的 sign_semantics 无效：只能是「收」或「扣」"
-            )
+            invalid.append(record.record_id)
+    invalid_message = f"结算明细 {'、'.join(invalid)} 的 sign_semantics 无效：只能是「收」或「扣」"
     if missing:
         joined = "、".join(missing)
         return _stopped(
             snapshot,
-            f"金额符号语义未提供（结算记录 {joined}）：核对前须确认金额符号语义为「收」或「扣」",
+            f"金额符号语义未提供（结算记录 {joined}）：核对前须确认金额符号语义为「收」或「扣」"
+            + (f"；{invalid_message}" if invalid else ""),
         )
+    if invalid:
+        raise ValueError(invalid_message)
     return None
 
 
@@ -199,16 +238,9 @@ def reconcile_snapshot(snapshot: ReconciliationSnapshot) -> ReconciliationResult
     differences: list[DifferenceRow] = []
 
     for key in sorted(set(orders_by_key) | set(settlements_by_key)):
-        order_list = sorted(orders_by_key.get(key, ()), key=lambda item: item.record_id)
-        settlement_list = sorted(
-            settlements_by_key.get(key, ()), key=lambda item: item.record_id
-        )
-        pair_count = min(len(order_list), len(settlement_list))
         order_no, transaction_type, currency, period = key
-
-        for order, settlement in zip(
-            order_list[:pair_count], settlement_list[:pair_count]
-        ):
+        pairs = _pair_details(orders_by_key.get(key, []), settlements_by_key.get(key, []), unmatched)
+        for order, settlement in pairs:
             actual = (
                 settlement.amount
                 if settlement.sign_semantics == SIGN_RECEIPT
@@ -233,9 +265,13 @@ def reconcile_snapshot(snapshot: ReconciliationSnapshot) -> ReconciliationResult
                     difference=difference,
                     unit=currency,
                     rate_version=rate_version,
+                    order_rate_version=_clean_rate_version(order.rate_version),
+                    settlement_rate_version=_clean_rate_version(settlement.rate_version),
                     pending_review=pending_review,
                 )
             )
+            if difference == 0:
+                continue
             differences.append(
                 DifferenceRow(
                     order_no=order_no,
@@ -250,37 +286,11 @@ def reconcile_snapshot(snapshot: ReconciliationSnapshot) -> ReconciliationResult
                     difference=difference,
                     unit=currency,
                     rate_version=rate_version,
+                    order_rate_version=_clean_rate_version(order.rate_version),
+                    settlement_rate_version=_clean_rate_version(settlement.rate_version),
                     mark=mark,
                     pending_review=pending_review,
                 )
-            )
-
-        for order in order_list[pair_count:]:
-            reasons = (
-                ("未找到匹配的结算明细",)
-                if not settlement_list
-                else (
-                    "行膨胀：同一匹配键下订单明细多于结算明细，"
-                    "未配对明细不猜测关联，不汇总相减",
-                )
-            )
-            unmatched.append(
-                _unmatched_record("order", order, order.expected_amount, reasons)
-            )
-
-        for settlement in settlement_list[pair_count:]:
-            if not order_list:
-                reasons_list = ["未找到匹配的订单明细"]
-                if len(settlement_list) > 1:
-                    reasons_list.append("同一匹配键存在多条结算明细（行膨胀），未汇总相减")
-                reasons: tuple[str, ...] = tuple(reasons_list)
-            else:
-                reasons = (
-                    "行膨胀：同一匹配键下结算明细多于订单明细，"
-                    "未配对明细不猜测关联，不汇总相减",
-                )
-            unmatched.append(
-                _unmatched_record("settlement", settlement, settlement.amount, reasons)
             )
 
     unmatched.sort(

@@ -15,12 +15,13 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
 from typing import Any, Mapping
 
-from ads.metrics import AdFact
+from ads.metrics import AdFact, AdScope
 
 #: 低样本门槛（Q-032、ACC-404）。
 MIN_CLICKS = 30
@@ -145,6 +146,8 @@ class AggregateRequest:
 
     records: tuple[AdFact, ...] | list[AdFact]
     metric: str = "acos"
+    scope: AdScope | None = None
+    observation_cutoff: date | None = None
 
 
 @dataclass(frozen=True)
@@ -158,6 +161,9 @@ class AggregateDecision:
     value: Decimal | None
     display: str | None
     reasons: tuple[str, ...] = ()
+    observation_cutoff: date | None = None
+    attribution_mature: bool | None = None
+    notes: tuple[str, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -167,6 +173,9 @@ class AggregateDecision:
             "alternative": self.alternative,
             "value": None if self.value is None else str(self.value),
             "display": self.display,
+            "observation_cutoff": self.observation_cutoff.isoformat() if self.observation_cutoff else None,
+            "attribution_mature": self.attribution_mature,
+            "notes": list(self.notes),
         }
 
 
@@ -227,7 +236,7 @@ class Proposal:
 
 @dataclass(frozen=True)
 class ApprovalResult:
-    """L2 审批结果；被拒绝时返回当前建议单快照，不改变状态。"""
+    """L2 审批结果。权限不足时不提供建议单快照。"""
 
     approved: bool
     reason: str | None

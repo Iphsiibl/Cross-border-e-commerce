@@ -1,6 +1,7 @@
 """FR-048 边界：匹配键缺失、复合键隔离、行膨胀不重复计费、金额契约与确定性。"""
 
 from decimal import Decimal
+from dataclasses import replace
 
 import pytest
 
@@ -75,7 +76,7 @@ def test_same_order_no_different_key_parts_do_not_match():
         orders=[
             _order("ORD-1", currency="USD", period="2026-09", transaction_type="结算"),
             _order("ORD-2", currency="USD", period="2026-10", transaction_type="结算"),
-            _order("ORD-3", currency="USD", period="2026-09", transaction_type="退款"),
+            _order("ORD-3", currency="USD", period="2026-09", transaction_type="退款", amount="-100"),
         ],
         settlements=[
             _settlement("SET-1", currency="CNY", period="2026-09", transaction_type="结算"),
@@ -100,12 +101,57 @@ def test_same_order_no_different_key_parts_do_not_match():
     assert "未找到匹配的结算明细" in reasons["ORD-3"]
 
 
+def test_q075_ambiguous_group_cannot_be_paired_by_record_id():
+    store = ReconciliationStore(
+        [_order("O1"), _order("O2")], [_settlement("S1"), _settlement("S2")]
+    )
+    result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
+    assert result.matched == result.differences == ()
+    assert len(result.unmatched) == 4
+    assert all("明细标识" in item.reasons[0] for item in result.unmatched)
+
+
+def test_q075_duplicate_detail_id_is_ambiguous():
+    orders = [replace(_order(key), detail_id="A") for key in ("O1", "O2")]
+    settlement = replace(_settlement("S1"), detail_id="A")
+    result = reconcile_snapshot(ReconciliationStore(orders, [settlement]).create_snapshot("2026-09-30"))
+    assert result.matched == ()
+    assert len(result.unmatched) == 3
+    assert all("重复" in item.reasons[0] for item in result.unmatched)
+
+
+@pytest.mark.parametrize("left, right, evidence, selected", [
+    ("v1", "v2", "ref", None),
+    ("v1", None, None, None),
+    (None, "v2", None, None),
+    ("v1", None, "ref", "v1"),
+    (None, "v2", "ref", "v2"),
+])
+def test_q077_rate_evidence_and_conflicts(left, right, evidence, selected):
+    order = replace(_order("O1"), rate_version=left, rate_evidence=evidence)
+    settlement = replace(_settlement("S1", amount="90"), rate_version=right, rate_evidence=evidence)
+    result = reconcile_snapshot(ReconciliationStore([order], [settlement]).create_snapshot("2026-09-30"))
+    row = result.differences[0]
+    assert row.rate_version == selected
+    assert row.mark == ("待核对" if selected is None else None)
+    assert row.to_dict()["order_rate_version"] == left
+    assert row.to_dict()["settlement_rate_version"] == right
+    assert result.matched[0].pending_review == (selected is None)
+
+
+def test_q077_double_zero_is_only_a_match():
+    store = ReconciliationStore([_order("O1", amount="0")], [_settlement("S1", amount="0")])
+    result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
+    assert len(result.matched) == 1
+    assert result.differences == ()
+
+
 def test_row_expansion_matches_detail_once_and_does_not_double_count():
     store = ReconciliationStore(
-        orders=[_order("ORD-1", amount="600")],
+        orders=[replace(_order("ORD-1", amount="600"), detail_id="D1")],
         settlements=[
-            _settlement("SET-1", amount="300"),
-            _settlement("SET-2", amount="250"),
+            replace(_settlement("SET-1", amount="300"), detail_id="D1"),
+            replace(_settlement("SET-2", amount="250"), detail_id="D2"),
         ],
     )
     result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
@@ -126,12 +172,12 @@ def test_row_expansion_matches_detail_once_and_does_not_double_count():
 def test_two_by_two_duplicate_key_pairs_once_each_without_cross_product():
     store = ReconciliationStore(
         orders=[
-            _order("ORD-1", amount="300"),
-            _order("ORD-2", amount="250"),
+            replace(_order("ORD-1", amount="300"), detail_id="D1"),
+            replace(_order("ORD-2", amount="250"), detail_id="D2"),
         ],
         settlements=[
-            _settlement("SET-1", amount="300"),
-            _settlement("SET-2", amount="250"),
+            replace(_settlement("SET-2", amount="300"), detail_id="D1"),
+            replace(_settlement("SET-1", amount="250"), detail_id="D2"),
         ],
     )
     result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
@@ -139,8 +185,8 @@ def test_two_by_two_duplicate_key_pairs_once_each_without_cross_product():
     # 2 条预期 × 2 条结算只逐条配对 2 次，不产生 4 个交叉组合重复计费。
     assert len(result.matched) == 2
     assert {(item.order_record_id, item.settlement_record_id) for item in result.matched} == {
-        ("ORD-1", "SET-1"),
-        ("ORD-2", "SET-2"),
+        ("ORD-1", "SET-2"),
+        ("ORD-2", "SET-1"),
     }
     assert sum(item.expected for item in result.matched) == Decimal("550")
     assert sum(item.actual for item in result.matched) == Decimal("550")
@@ -150,10 +196,10 @@ def test_two_by_two_duplicate_key_pairs_once_each_without_cross_product():
 def test_extra_order_detail_is_unmatched_without_guessing():
     store = ReconciliationStore(
         orders=[
-            _order("ORD-1", amount="300"),
-            _order("ORD-2", amount="250"),
+            replace(_order("ORD-1", amount="300"), detail_id="D1"),
+            replace(_order("ORD-2", amount="250"), detail_id="D2"),
         ],
-        settlements=[_settlement("SET-1", amount="300")],
+        settlements=[replace(_settlement("SET-1", amount="300"), detail_id="D1")],
     )
     result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
     assert result.row_expansion_flag is True
@@ -170,9 +216,10 @@ def test_money_contract_int_is_cents_and_float_or_bad_text_rejected():
         settlements=[_settlement("SET-1", amount=60000)],
     )
     result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
-    assert result.differences[0].expected == Decimal("600.00")
-    assert result.differences[0].actual == Decimal("600.00")
-    assert result.differences[0].difference == Decimal("0.00")
+    assert result.differences == ()
+    assert result.matched[0].expected == Decimal("600.00")
+    assert result.matched[0].actual == Decimal("600.00")
+    assert result.matched[0].difference == Decimal("0.00")
 
     with pytest.raises(ValueError):
         _order("ORD-F", amount=600.0)
@@ -215,6 +262,16 @@ def test_blank_rate_version_is_treated_as_missing_and_marked_pending():
     assert row.rate_version is None
     assert row.pending_review is True
     assert row.mark == "待核对"
+
+
+def test_matched_and_difference_money_fields_are_identical_at_half_cent():
+    store = ReconciliationStore([_order("A", amount="10.005")], [_settlement("B", amount="10")])
+    result = reconcile_snapshot(store.create_snapshot("2026-09-30"))
+    for row in (result.matched[0], result.differences[0]):
+        data = row.to_dict()
+        assert (data["expected"], data["expected_cents"]) == ("10.01", 1001)
+        assert (data["actual"], data["actual_cents"]) == ("10.00", 1000)
+        assert (data["difference"], data["difference_cents"]) == ("-0.01", -1)
 
 
 def test_resolution_is_deterministic_across_input_order():

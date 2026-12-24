@@ -8,7 +8,7 @@ Q-054（沿用 supply_route_v1.0，阈值与审批矩阵共同登记，未登记
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import FrozenInstanceError
+from dataclasses import FrozenInstanceError, replace
 from datetime import datetime
 from decimal import Decimal
 from threading import Barrier
@@ -38,6 +38,7 @@ from supply.policy import (
 )
 from supply.route import LOW_TIER_MAX_CNY, MIDDLE_TIER_MAX_CNY
 
+from approval_support import execution_registry
 from approval_support import PLANNER, PM_ALICE, SimulatedErp, standard_pool, stepping_clock
 
 PURCHASE_MANAGER = ApprovalNode.PURCHASE_MANAGER
@@ -98,7 +99,7 @@ def test_acc222_policy_release_registers_thresholds_and_matrix_together():
 
 
 def test_acc222_ledger_records_fields_and_chronological_order():
-    control = ControlPlane(clock=stepping_clock())
+    control = ControlPlane(clock=stepping_clock(), erp_registry=execution_registry())
     erp = SimulatedErp()
 
     intent = ActionIntent(ActionType.WRITE, Decimal("4800"), idempotency_key="K1")
@@ -115,6 +116,7 @@ def test_acc222_ledger_records_fields_and_chronological_order():
     )
     approval = control.create_approval(
         initiator=PLANNER,
+        scope="STORE-A",
         required_nodes=(PURCHASE_MANAGER,),
         object_ref="PO-2026-0001",
         idempotency_key="K1",
@@ -305,6 +307,51 @@ def test_incomplete_release_manifest_blocks_writes_without_ledger_record(release
 # ---------------------------------------------------------------------------
 # 只追加、不可变、并发追加安全与重启提示
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("change", [
+    {"thresholds_cny": (Decimal("1"), Decimal("2"))},
+    {"payment_outcome": PolicyOutcome.AUTO},
+    {"write_approvals": {
+        **POLICY_RELEASE.write_approvals,
+        RiskLevel.HIGH: (PolicyOutcome.APPROVAL, (PURCHASE_MANAGER,)),
+    }},
+])
+def test_published_version_cannot_be_reused_for_different_rules(change):
+    release = replace(POLICY_RELEASE, **change)
+    control = ControlPlane(releases={release.version: release})
+    with pytest.raises(PolicyVersionError):
+        record_po_create(control)
+    assert control.records == ()
+
+
+def test_decision_cannot_be_reassigned_to_another_intent_key():
+    intent = ActionIntent(ActionType.WRITE, Decimal("4800"), idempotency_key="K1")
+    decision = decide_action_policy(intent, initiator=PLANNER, approvers=standard_pool())
+    control = ControlPlane()
+    with pytest.raises(ApprovalError, match="幂等键"):
+        control.record_policy_decision(intent, decision, object_ref="SKU", idempotency_key="K2")
+    assert control.records == ()
+    control.record_policy_decision(intent, decision, object_ref="SKU", idempotency_key="K1")
+    assert control.records_for("K1") == control.records
+
+
+def test_acc222_rejects_mismatched_decision_version_before_append():
+    control = ControlPlane()
+    intent = ActionIntent(ActionType.WRITE, Decimal("4800"), idempotency_key="K1")
+    decision = decide_action_policy(intent, initiator=PLANNER, approvers=standard_pool())
+    stale = replace(decision, policy_version="supply_route_v0.9")
+    with pytest.raises(PolicyVersionError, match="版本"):
+        control.record_policy_decision(intent, stale, object_ref="SKU-001")
+    assert control.records == ()
+
+
+@pytest.mark.parametrize("outcome", ["success", "executed"])
+def test_acc222_only_execute_can_record_successful_erp_write(outcome):
+    control = ControlPlane()
+    with pytest.raises(ApprovalError, match="ERP"):
+        control.record_action("erp_write", object_ref="PO-1", outcome=outcome, idempotency_key="K1")
+    assert control.records == ()
 
 
 def test_ledger_is_append_only_and_records_are_immutable():

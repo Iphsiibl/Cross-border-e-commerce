@@ -48,10 +48,16 @@ class OrderDetail:
     period: str | None
     expected_amount: Decimal
     rate_version: str | None = None
+    detail_id: str | None = None
+    rate_evidence: str | None = None
 
     def __post_init__(self) -> None:
+        _validate_optional_text(self.detail_id, "共同明细标识")
+        _validate_optional_text(self.rate_evidence, "费率适用依据")
         _validate_text(self.record_id, "订单明细 record_id")
         parsed = _parse_amount(self.expected_amount, "订单明细 expected_amount")
+        if self.transaction_type == "退款" and parsed > 0:
+            raise ValueError("退款预期金额须为负数或零")
         object.__setattr__(self, "expected_amount", parsed)
         _validate_optional_text(self.rate_version, "订单明细 rate_version")
 
@@ -68,8 +74,12 @@ class SettlementDetail:
     amount: Decimal
     sign_semantics: str | None = None
     rate_version: str | None = None
+    detail_id: str | None = None
+    rate_evidence: str | None = None
 
     def __post_init__(self) -> None:
+        _validate_optional_text(self.detail_id, "共同明细标识")
+        _validate_optional_text(self.rate_evidence, "费率适用依据")
         _validate_text(self.record_id, "结算明细 record_id")
         parsed = _parse_amount(self.amount, "结算明细 amount")
         if parsed < 0:
@@ -89,9 +99,8 @@ class ReconciliationSnapshot:
     settlements: tuple[SettlementDetail, ...]
 
 
-@dataclass(frozen=True)
-class MatchedDetail:
-    """一条匹配成功的订单明细与结算明细对比。"""
+class _ComparisonFields:
+    """共享两个对账行的原值展示与序列化规则。"""
 
     order_no: str
     order_record_id: str
@@ -104,6 +113,8 @@ class MatchedDetail:
     difference: Decimal
     unit: str
     rate_version: str | None
+    order_rate_version: str | None
+    settlement_rate_version: str | None
     pending_review: bool
 
     @property
@@ -130,7 +141,7 @@ class MatchedDetail:
     def difference_cents(self) -> int:
         return money_result(self.difference).cents
 
-    def to_dict(self) -> dict[str, Any]:
+    def _common_fields(self) -> dict[str, Any]:
         return {
             "order_no": self.order_no,
             "order_record_id": self.order_record_id,
@@ -146,12 +157,37 @@ class MatchedDetail:
             "difference_cents": self.difference_cents,
             "unit": self.unit,
             "rate_version": self.rate_version,
+            "order_rate_version": self.order_rate_version,
+            "settlement_rate_version": self.settlement_rate_version,
             "pending_review": self.pending_review,
         }
 
 
 @dataclass(frozen=True)
-class DifferenceRow:
+class MatchedDetail(_ComparisonFields):
+    """一条匹配成功的订单明细与结算明细对比。"""
+
+    order_no: str
+    order_record_id: str
+    settlement_record_id: str
+    transaction_type: str
+    currency: str
+    period: str
+    expected: Decimal
+    actual: Decimal
+    difference: Decimal
+    unit: str
+    rate_version: str | None
+    pending_review: bool
+    order_rate_version: str | None = None
+    settlement_rate_version: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        return self._common_fields()
+
+
+@dataclass(frozen=True)
+class DifferenceRow(_ComparisonFields):
     """差异表的一行，保留原单号、原记录 ID、预期、实际、差额、单位与费率版本。"""
 
     order_no: str
@@ -168,51 +204,11 @@ class DifferenceRow:
     rate_version: str | None
     mark: str | None
     pending_review: bool
-
-    @property
-    def expected_display(self) -> str:
-        return money_result(self.expected).display
-
-    @property
-    def actual_display(self) -> str:
-        return money_result(self.actual).display
-
-    @property
-    def difference_display(self) -> str:
-        return money_result(self.difference).display
-
-    @property
-    def expected_cents(self) -> int:
-        return money_result(self.expected).cents
-
-    @property
-    def actual_cents(self) -> int:
-        return money_result(self.actual).cents
-
-    @property
-    def difference_cents(self) -> int:
-        return money_result(self.difference).cents
+    order_rate_version: str | None = None
+    settlement_rate_version: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
-        return {
-            "order_no": self.order_no,
-            "record_id": self.record_id,
-            "order_record_id": self.order_record_id,
-            "settlement_record_id": self.settlement_record_id,
-            "transaction_type": self.transaction_type,
-            "currency": self.currency,
-            "period": self.period,
-            "expected": self.expected_display,
-            "expected_cents": self.expected_cents,
-            "actual": self.actual_display,
-            "actual_cents": self.actual_cents,
-            "difference": self.difference_display,
-            "difference_cents": self.difference_cents,
-            "unit": self.unit,
-            "rate_version": self.rate_version,
-            "mark": self.mark,
-            "pending_review": self.pending_review,
-        }
+        return {**self._common_fields(), "record_id": self.record_id, "mark": self.mark}
 
 
 @dataclass(frozen=True)
@@ -299,8 +295,20 @@ class ErpProfitSummary:
     currency: str
     sales_profit: Decimal
     received_amount: Decimal | None = None
+    refund_periods: tuple[tuple[str, str], ...] = ()
+    refund_attribution_evidence: str | None = None
 
     def __post_init__(self) -> None:
+        _validate_optional_text(self.refund_attribution_evidence, "退款归属依据")
+        periods = []
+        for pair in self.refund_periods:
+            if not isinstance(pair, (tuple, list)) or len(pair) != 2:
+                raise ValueError("退款须提供原交易周期和结算周期")
+            original, settled = pair
+            _validate_text(original, "原交易周期")
+            _validate_text(settled, "结算周期")
+            periods.append((original, settled))
+        object.__setattr__(self, "refund_periods", tuple(periods))
         _validate_text(self.period, "ERP 汇总 period")
         _validate_text(self.currency, "ERP 汇总 currency")
         parsed_profit = _parse_amount(self.sales_profit, "ERP 汇总 sales_profit")
@@ -315,9 +323,9 @@ class BasisColumn:
     """并排展示中的一列。"""
 
     basis: str
-    amount: Decimal
-    display: str
-    cents: int
+    amount: Decimal | None
+    display: str | None
+    cents: int | None
     currency: str
 
     def to_dict(self) -> dict[str, Any]:
@@ -347,19 +355,20 @@ class ProfitBasisComparison:
     period: str
     currency: str
     columns: tuple[BasisColumn, ...]
-    agent_profit: Decimal
-    agent_profit_display: str
-    agent_profit_cents: int
+    agent_profit: Decimal | None
+    agent_profit_display: str | None
+    agent_profit_cents: int | None
     erp_profit: Decimal
     erp_profit_display: str
     erp_profit_cents: int
-    difference: Decimal
-    difference_display: str
-    difference_cents: int
+    difference: Decimal | None
+    difference_display: str | None
+    difference_cents: int | None
     comparable: bool
     mark: str | None
     explanation: str
     components: tuple[BasisComponent, ...]
+    refund_periods: tuple[tuple[str, str], ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -372,4 +381,5 @@ class ProfitBasisComparison:
             "mark": self.mark,
             "explanation": self.explanation,
             "components": [component.to_dict() for component in self.components],
+            "refund_periods": [list(pair) for pair in self.refund_periods],
         }

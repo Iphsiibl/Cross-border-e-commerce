@@ -65,7 +65,8 @@ def test_nonself_approver_without_ads_node_is_rejected():
     assert result.approved is False
     assert result.reason is not None
     assert "无权限" in result.reason or "获授权" in result.reason
-    assert result.proposal.status == PROPOSAL_STATUS_PENDING
+    assert result.proposal is None
+    assert service.get_proposal(proposal.proposal_id, reader=ads_operator()) == proposal
     assert account.write_count == 0
 
 
@@ -94,7 +95,9 @@ def test_forged_approver_identity_is_rejected_without_writes():
     )
     assert result.approved is False
     assert result.reason is not None
-    assert result.proposal.status == PROPOSAL_STATUS_PENDING
+    assert result.proposal is None
+    assert service.get_proposal(proposal.proposal_id, reader=ads_operator()) == proposal
+    assert service.audit_entries[-1].actor_id is None
     assert account.write_count == 0
 
 

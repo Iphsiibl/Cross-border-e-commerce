@@ -8,6 +8,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Mapping
 
+from access.scope.identity import StoreKey
 from supply.policy import ApprovalNode, RiskLevel
 
 #: Q-027：首版账本仅同进程内存保留，必须提示重启失效，不承诺跨重启审计。
@@ -46,6 +47,7 @@ class LedgerActionType(StrEnum):
     APPROVAL_SUBMIT = "approval_submit"
     APPROVAL_APPROVE = "approval_approve"
     APPROVAL_REJECT = "approval_reject"
+    APPROVAL_EXECUTE = "approval_execute"
     ERP_WRITE = "erp_write"
 
     @property
@@ -61,6 +63,7 @@ _ACTION_LABELS: Mapping[LedgerActionType, str] = MappingProxyType(
         LedgerActionType.APPROVAL_SUBMIT: "审批提交",
         LedgerActionType.APPROVAL_APPROVE: "审批批准",
         LedgerActionType.APPROVAL_REJECT: "审批驳回",
+        LedgerActionType.APPROVAL_EXECUTE: "审批执行",
         LedgerActionType.ERP_WRITE: "ERP 写入",
     }
 )
@@ -101,6 +104,7 @@ class ApprovalForm:
     risk_level: RiskLevel | None = None
     idempotency_key: str | None = None
     policy_version: str = ""
+    scope: StoreKey | None = None
 
     @property
     def intent_id(self) -> str:

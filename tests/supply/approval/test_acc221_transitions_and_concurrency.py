@@ -7,6 +7,7 @@ Q-014（多审串行、节点人员互异、任一驳回即停）、ADR-0001（�
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from threading import Barrier
 
 import pytest
@@ -21,6 +22,8 @@ from supply.approval import (
 )
 from supply.policy import ApprovalNode, RiskLevel
 
+from approval_support import execution_registry
+from approval_support import stepping_clock
 from approval_support import (
     FIN_CAROL,
     FIN_INITIATOR,
@@ -38,9 +41,10 @@ FINANCE_REVIEW = ApprovalNode.FINANCE_REVIEW
 OWNER = ApprovalNode.OWNER
 
 
-def create_approval(control: ControlPlane, *, nodes=(PURCHASE_MANAGER,), initiator=PLANNER):
+def create_approval(control: ControlPlane, *, nodes=(PURCHASE_MANAGER,), initiator=PLANNER, scope="STORE-A"):
     return control.create_approval(
         initiator=initiator,
+        scope=scope,
         required_nodes=tuple(nodes),
         object_ref="PO-2026-0001",
         idempotency_key="K1",
@@ -71,8 +75,149 @@ def run_concurrently(actions):
 # ---------------------------------------------------------------------------
 
 
-def test_acc221_submit_approve_execute_reaches_executed_state():
+@pytest.mark.parametrize("risk,nodes", [
+    (RiskLevel.HIGH, (PURCHASE_MANAGER,)),
+    (RiskLevel.HIGH, (FINANCE_REVIEW, PURCHASE_MANAGER, OWNER)),
+    (RiskLevel.MEDIUM, (OWNER,)),
+    (None, (PURCHASE_MANAGER,)),
+])
+def test_scoped_approval_requires_published_chain(risk, nodes):
     control = ControlPlane()
+    with pytest.raises(ApprovalError):
+        control.create_approval(
+            initiator=PLANNER, scope="STORE-A", required_nodes=nodes,
+            object_ref="PO1", risk_level=risk, idempotency_key="K1",
+        )
+    assert control.records == ()
+
+
+def test_scoped_approval_requires_key():
+    with pytest.raises(ApprovalError, match="幂等键"):
+        ControlPlane().create_approval(
+            initiator=PLANNER, scope="STORE-A", required_nodes=(PURCHASE_MANAGER,),
+            object_ref="PO1", risk_level=RiskLevel.LOW,
+        )
+
+
+def _ready(control):
+    ref = create_approval(control).approval_id
+    control.submit(ref, PLANNER)
+    control.approve(ref, PM_ALICE)
+    return ref
+
+
+def test_old_session_reference_cannot_execute_new_form():
+    old = _ready(ControlPlane())
+    current = ControlPlane(erp_registry=execution_registry())
+    new = _ready(current)
+    erp = SimulatedErp()
+    with pytest.raises(ApprovalError):
+        current.execute(old, PLANNER, erp_writer=erp.write)
+    assert new != old
+    assert current.get_approval(new).state is ApprovalState.APPROVED
+    assert erp.writes == []
+
+
+def test_two_approvals_for_same_key_only_write_once():
+    control = ControlPlane(erp_registry=execution_registry())
+    first, second = _ready(control), _ready(control)
+    erp = SimulatedErp()
+    results, errors = run_concurrently([
+        lambda ref=ref: control.execute(ref, PLANNER, erp_writer=erp.write)
+        for ref in (first, second)
+    ])
+    assert len(erp.writes) == 1
+    assert sum(isinstance(error, ApprovalStateError) for error in errors) == 1
+    assert sum(item is not None for item in results) == 1
+    assert [r.action_type for r in control.records_for("K1")].count("erp_write") == 1
+
+
+def test_clock_reentry_cannot_execute_approved_form_twice():
+    now = stepping_clock()
+    erp = SimulatedErp()
+    reenter = False
+
+    def clock():
+        nonlocal reenter
+        if reenter:
+            reenter = False
+            try:
+                control.execute(ref, PLANNER, erp_writer=erp.write)
+            except ApprovalStateError:
+                pass
+        return now()
+
+    control = ControlPlane(clock=clock, erp_registry=execution_registry())
+    ref = _ready(control)
+    reenter = True
+    control.execute(ref, PLANNER, erp_writer=erp.write)
+    assert len(erp.writes) == 1
+    assert [r.action_type for r in control.records].count("erp_write") == 1
+    assert control.get_approval(ref).state is ApprovalState.EXECUTED
+
+
+@pytest.mark.parametrize("naive", [True, False])
+def test_unusable_time_rejected_before_erp_and_retry_is_safe(naive):
+    now = stepping_clock()
+    first, second, third = now(), now(), now()
+    times = iter([first, second, third.replace(tzinfo=None) if naive else first, third])
+    control = ControlPlane(clock=lambda: next(times), erp_registry=execution_registry())
+    ref = _ready(control)
+    erp = SimulatedErp()
+    before = control.records
+    with pytest.raises(ApprovalError, match="时间"):
+        control.execute(ref, PLANNER, erp_writer=erp.write)
+    assert control.records == before and not erp.writes
+    assert control.get_approval(ref).state is ApprovalState.APPROVED
+    control.execute(ref, PLANNER, erp_writer=erp.write)
+    assert len(erp.writes) == 1 and control.records[-1].created_at == third
+
+
+def test_concurrent_execution_prepares_timestamp_before_writing():
+    now = stepping_clock()
+    timestamps = iter([now(), now(), None, now()])
+    control = ControlPlane(clock=lambda: next(timestamps), erp_registry=execution_registry())
+    ref = _ready(control)
+    erp = SimulatedErp()
+    results, errors = run_concurrently([lambda: control.execute(ref, PLANNER, erp_writer=erp.write)] * 2)
+    assert sum(isinstance(error, ApprovalError) for error in errors) == 1
+    assert sum(item is not None for item in results) == 1
+    assert len(erp.writes) == 1
+    assert [row.action_type for row in control.records].count("erp_write") == 1
+    assert control.get_approval(ref).state is ApprovalState.EXECUTED
+
+
+@pytest.mark.parametrize("operation", ["execute", "reject"])
+def test_callback_cannot_change_executing_approval(operation):
+    control = ControlPlane(erp_registry=execution_registry())
+    ref = _ready(control)
+    erp = SimulatedErp()
+
+    def write(form):
+        with pytest.raises(ApprovalStateError):
+            if operation == "execute":
+                control.execute(ref, PLANNER, erp_writer=erp.write)
+            else:
+                control.reject(ref, PM_ALICE)
+        return erp.write(form)
+
+    assert control.execute(ref, PLANNER, erp_writer=write).state is ApprovalState.EXECUTED
+    assert len(erp.writes) == 1
+    assert [r.action_type for r in control.records] == ["approval_submit", "approval_approve", "erp_write"]
+
+
+@pytest.mark.parametrize("obj,key", [("PO2", "K1"), ("PO-2026-0001", "K2")])
+def test_po_link_must_match_form_and_key(obj, key):
+    control = ControlPlane()
+    ref = create_approval(control).approval_id
+    with pytest.raises(ApprovalError):
+        control.record_action("po_create", object_ref=obj, idempotency_key=key,
+                              approval_id=ref, outcome="success")
+    assert control.records == ()
+
+
+def test_acc221_submit_approve_execute_reaches_executed_state():
+    control = ControlPlane(erp_registry=execution_registry())
     erp = SimulatedErp()
     approval = create_approval(control)
     approval_id = approval.approval_id
@@ -101,7 +246,7 @@ def test_acc221_submit_approve_execute_reaches_executed_state():
 
 
 def test_acc221_reject_from_pending_is_terminal_and_blocks_approval():
-    control = ControlPlane()
+    control = ControlPlane(erp_registry=execution_registry())
     erp = SimulatedErp()
     approval = create_approval(control)
     approval_id = approval.approval_id
@@ -139,13 +284,13 @@ def test_acc221_reject_from_pending_is_terminal_and_blocks_approval():
 
 
 def test_rejected_form_requires_new_approval_form():
-    control = ControlPlane()
+    control = ControlPlane(erp_registry=execution_registry())
     first = create_approval(control)
     control.submit(first.approval_id, PLANNER)
     control.reject(first.approval_id, PM_ALICE)
     assert control.get_approval(first.approval_id).state is ApprovalState.REJECTED
 
-    second = create_approval(control)
+    second = create_approval(control, scope=None)
     assert second.approval_id != first.approval_id
     assert second.state is ApprovalState.DRAFT
     control.submit(second.approval_id, PLANNER)
@@ -154,10 +299,15 @@ def test_rejected_form_requires_new_approval_form():
 
     assert control.get_approval(first.approval_id).state is ApprovalState.REJECTED
     assert control.get_approval(second.approval_id).state is ApprovalState.EXECUTED
+    records = control.records_for_approval(second.approval_id)
+    assert [record.action_type for record in records] == [
+        "approval_submit", "approval_approve", "approval_execute"
+    ]
+    assert records[-1].outcome == "executed"
 
 
 def test_erp_writer_failure_leaves_state_approved_and_no_erp_ledger_record():
-    control = ControlPlane()
+    control = ControlPlane(erp_registry=execution_registry())
     approval = create_approval(control)
     approval_id = approval.approval_id
     control.submit(approval_id, PLANNER)
@@ -185,7 +335,7 @@ def test_erp_writer_failure_leaves_state_approved_and_no_erp_ledger_record():
 
 
 def test_reject_is_allowed_from_draft_and_from_approved_before_execution():
-    control = ControlPlane()
+    control = ControlPlane(erp_registry=execution_registry())
     draft = create_approval(control)
     control.reject(draft.approval_id, PM_ALICE)
     assert control.get_approval(draft.approval_id).state is ApprovalState.REJECTED
@@ -201,8 +351,31 @@ def test_reject_is_allowed_from_draft_and_from_approved_before_execution():
         control.execute(approved.approval_id, PLANNER)
 
 
-def test_pending_reject_requires_current_node_authorization_and_rejects_initiator():
+@pytest.mark.parametrize("stage", ["DRAFT", "PENDING", "APPROVED"])
+def test_q073_rejection_checks_initiator_and_scope(stage):
     control = ControlPlane()
+    approval = create_approval(control, initiator=PM_INITIATOR)
+    key = approval.approval_id
+    if stage != "DRAFT":
+        control.submit(key, PM_INITIATOR)
+    if stage == "APPROVED":
+        control.approve(key, PM_ALICE)
+    before = control.records
+    with pytest.raises(PermissionDenied):
+        control.reject(key, PM_INITIATOR)
+    outsider = replace(PM_BOB, stores={"STORE-B"})
+    with pytest.raises(PermissionDenied):
+        control.reject(key, outsider)
+    if stage == "PENDING":
+        with pytest.raises(PermissionDenied):
+            control.approve(key, outsider)
+    assert control.records == before
+    assert control.get_approval(key).state.value == stage
+    assert control.reject(key, PM_BOB).state is ApprovalState.REJECTED
+
+
+def test_pending_reject_requires_current_node_authorization_and_rejects_initiator():
+    control = ControlPlane(erp_registry=execution_registry())
     approval = create_approval(control)
     control.submit(approval.approval_id, PLANNER)
 
@@ -220,7 +393,7 @@ def test_pending_reject_requires_current_node_authorization_and_rejects_initiato
 
 
 def test_acc221_multi_approval_is_serial_in_chain_order():
-    control = ControlPlane()
+    control = ControlPlane(erp_registry=execution_registry())
     erp = SimulatedErp()
     approval = create_approval(
         control,
@@ -260,7 +433,7 @@ def test_acc221_multi_approval_is_serial_in_chain_order():
 
 
 def test_acc221_multi_approval_rejection_at_any_node_stops_the_chain():
-    control = ControlPlane()
+    control = ControlPlane(erp_registry=execution_registry())
     erp = SimulatedErp()
     approval = create_approval(
         control,
@@ -288,7 +461,7 @@ def test_acc221_multi_approval_rejection_at_any_node_stops_the_chain():
 
 
 def test_acc221_same_person_cannot_approve_two_distinct_nodes():
-    control = ControlPlane()
+    control = ControlPlane(erp_registry=execution_registry())
     dual = make_identity(
         "dual-grant",
         nodes=(PURCHASE_MANAGER, FINANCE_REVIEW),
@@ -314,7 +487,7 @@ def test_acc221_same_person_cannot_approve_two_distinct_nodes():
 
 
 def test_initiator_cannot_self_approve_a_later_node_in_multi_approval():
-    control = ControlPlane()
+    control = ControlPlane(erp_registry=execution_registry())
     approval = create_approval(
         control,
         nodes=(PURCHASE_MANAGER, FINANCE_REVIEW, OWNER),
@@ -341,7 +514,7 @@ def test_initiator_cannot_self_approve_a_later_node_in_multi_approval():
 
 def test_acc221_concurrent_approvals_only_one_takes_effect_and_one_ledger_record():
     for _ in range(10):
-        control = ControlPlane()
+        control = ControlPlane(erp_registry=execution_registry())
         approval = create_approval(control)
         approval_id = approval.approval_id
         control.submit(approval_id, PLANNER)
@@ -379,7 +552,7 @@ def test_acc221_concurrent_approvals_only_one_takes_effect_and_one_ledger_record
 
 def test_concurrent_execute_only_once_and_single_erp_write():
     for _ in range(5):
-        control = ControlPlane()
+        control = ControlPlane(erp_registry=execution_registry())
         erp = SimulatedErp()
         approval = create_approval(control)
         approval_id = approval.approval_id
@@ -408,7 +581,7 @@ def test_concurrent_execute_only_once_and_single_erp_write():
 def test_concurrent_approve_and_submit_still_serialize_cleanly():
     """并发提交与批准时，批准若先看到 DRAFT 必须被拒且不写账本，状态保持一致。"""
     for _ in range(5):
-        control = ControlPlane()
+        control = ControlPlane(erp_registry=execution_registry())
         approval = create_approval(control)
         approval_id = approval.approval_id
 

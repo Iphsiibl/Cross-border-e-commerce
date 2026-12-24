@@ -28,7 +28,7 @@ def test_acc031_matches_composite_key_and_reports_unmatched(first_batch_store):
         ("O1", "ORD-1-S2", "SET-1-S2"),
         ("O2", "ORD-2-R1", "SET-2-R1"),
     }
-    assert len(result.differences) == 3
+    assert len(result.differences) == 2
 
     unmatched = {item.record_id: item for item in result.unmatched}
     assert set(unmatched) == {"SET-X", "SET-NO-ORDER"}
@@ -44,12 +44,12 @@ def test_acc031_difference_rows_have_required_fields(first_batch_store):
     snapshot = first_batch_store.create_snapshot("2026-09-30")
     result = reconcile_snapshot(snapshot)
     by_record = {row.record_id: row for row in result.differences}
-    assert set(by_record) == {"SET-1-S1", "SET-1-S2", "SET-2-R1"}
+    assert set(by_record) == {"SET-1-S2", "SET-2-R1"}
 
-    first = by_record["SET-1-S1"]
+    first = next(row for row in result.matched if row.settlement_record_id == "SET-1-S1")
     assert first.order_no == "O1"
     assert first.order_record_id == "ORD-1-S1"
-    assert first.record_id == "SET-1-S1"
+    assert first.settlement_record_id == "SET-1-S1"
     assert first.expected == Decimal("600")
     assert first.actual == Decimal("600")
     assert first.difference == Decimal("0")
@@ -59,7 +59,6 @@ def test_acc031_difference_rows_have_required_fields(first_batch_store):
     assert first.unit == "USD"
     assert first.rate_version == "fee-2026.09"
     assert first.pending_review is False
-    assert first.mark is None
 
     second = by_record["SET-1-S2"]
     assert second.order_no == "O1"

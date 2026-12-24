@@ -402,6 +402,56 @@ def test_same_key_same_quantity_missing_existing_draft_intent_field_stops_confli
     assert "无法确认采购意图" in result.message
 
 
+@pytest.mark.parametrize("scope", [("A",), {"store": ""}, ("A", "B", "C"), ["A", "B"], ("A", 1)])
+def test_q071_same_malformed_scope_is_not_a_valid_intent(scope):
+    draft = Draft("D1", IDEMPOTENCY_KEY, SKU, OBSERVATION, scope, 240)
+    result = detect_stops(valid_stop_input(scope=scope, existing_draft=draft))
+    assert result.stop_reason == "idempotency_conflict"
+    assert "补货范围" in result.message and "无效" in result.message
+
+
+def test_q071_invalid_candidate_cannot_pass_by_claiming_ok():
+    result = detect_stops(valid_stop_input(candidate_suppliers=(SupplierCandidate("", "ok"),)))
+    assert result.stop_reason == "no_compliant_supplier"
+    assert "无效" in result.message
+
+
+@pytest.mark.parametrize("existing,current", [
+    (-1, -1), (True, 1), (1, True), (0, 0), ("INVALID_TEXT", 240), (240, -1),
+])
+def test_same_key_rejects_invalid_draft_or_request_quantity(existing, current):
+    draft = Draft("D1", IDEMPOTENCY_KEY, SKU, OBSERVATION, SCOPE, existing)
+    result = detect_stops(valid_stop_input(existing_draft=draft, suggested_qty=current))
+    assert result.stop_reason == "idempotency_conflict"
+    assert "无效" in result.message and "INVALID_TEXT" not in result.message
+
+
+@pytest.mark.parametrize("sku,observed,field", [
+    (123, OBSERVATION, "SKU"),
+    (SKU, "2026-09-16", "观察日"),
+])
+def test_same_malformed_intent_on_both_sides_cannot_match(sku, observed, field):
+    draft = Draft("D1", IDEMPOTENCY_KEY, sku, observed, SCOPE, 240)
+    result = detect_stops(valid_stop_input(existing_draft=draft, sku=sku, observation_date=observed))
+    assert result.stop_reason == "idempotency_conflict"
+    assert field in result.message and "无效" in result.message
+
+
+def test_missing_sku_does_not_hide_an_independent_scope_conflict():
+    draft = Draft("D1", IDEMPOTENCY_KEY, SKU, OBSERVATION, SCOPE, 240)
+    result = detect_stops(valid_stop_input(existing_draft=draft, sku=None, scope="EU-FC"))
+    assert result.stop_reason == "idempotency_conflict"
+    assert "SKU缺失" in result.message and "补货范围不一致" in result.message
+    assert "EU-FC" not in result.message
+
+
+def test_secondary_stops_distinguish_missing_data_from_real_conflicts():
+    result = detect_stops(valid_stop_input(sales_windows=None, fba=None, budget_cny=None))
+    assert result.other_reasons == ("negative_inventory", "budget_conflict")
+    assert "FBA" in result.message and "预算缺失" in result.message
+    assert "库存为负" not in result.message and "货值超预算" not in result.message
+
+
 def test_existing_draft_with_missing_current_quantity_stops_conflict():
     existing = Draft(
         draft_id="D1",

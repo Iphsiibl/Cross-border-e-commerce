@@ -12,17 +12,19 @@
 
 from __future__ import annotations
 
-from typing import Iterable
+from datetime import date
 
 from access.scope import Action, ControlledIdentity, authorize
 
 from ads.metrics import (
     SUPPORTED_WINDOWS,
     AdFact,
+    AdScope,
     AdMetricsError,
     InvalidMetricInput,
     NotComparableError,
     aggregate_facts,
+    group_facts,
 )
 
 from .models import (
@@ -64,6 +66,9 @@ def evaluate_aggregate_request(
     _check_actor(actor)
     if not isinstance(request, AggregateRequest):
         raise ProposalInputError("合计请求类型无效")
+    cutoff = request.observation_cutoff
+    if cutoff is not None and type(cutoff) is not date:
+        raise ProposalInputError("观察截点须为业务日期")
     metric = request.metric
     if not isinstance(metric, str) or metric not in _METRIC_FIELDS:
         raise ProposalInputError(
@@ -82,6 +87,7 @@ def evaluate_aggregate_request(
                 metric=metric,
                 blocked=True,
                 reason="输入非法：投放事实类型无效",
+                observation_cutoff=cutoff,
                 alternative="请提供投放事实记录",
                 value=None,
                 display=None,
@@ -118,6 +124,7 @@ def evaluate_aggregate_request(
             value=None,
             display=None,
             reasons=unique_reasons,
+            observation_cutoff=cutoff,
         )
 
     if not records:
@@ -127,16 +134,46 @@ def evaluate_aggregate_request(
             blocked=True,
             reason=reason,
             alternative="至少提供一行同币种、同活动、同归因窗口的投放事实",
+            observation_cutoff=cutoff,
             value=None,
             display=None,
             reasons=(reason,),
         )
 
+    scope = request.scope
+    mature = None
+    notes = ("未提供观察范围和截点，归因成熟度未知，仅展示暂估值",)
     try:
-        aggregate = aggregate_facts(records)
+        if scope is None and cutoff is None:
+            aggregate = aggregate_facts(records)
+        else:
+            if not isinstance(scope, AdScope) or cutoff is None:
+                raise InvalidMetricInput("请同时提供分析范围和观察截点")
+            grouped = group_facts(records, cutoff, scope=scope)
+            if grouped.blocked:
+                problems = tuple(dict.fromkeys(
+                    reason for row in grouped.blocked for reason in row.reasons
+                ))
+                return AggregateDecision(
+                    metric=metric,
+                    blocked=True,
+                    reason="；".join(problems),
+                    reasons=problems,
+                    alternative="核对店铺、站点、业务日期范围与活动后按 FR-059 分组",
+                    observation_cutoff=cutoff,
+                    value=None,
+                    display=None,
+                )
+            if len(grouped.groups) != 1:
+                raise NotComparableError("不能跨币种、活动或归因窗口合计")
+            group = grouped.groups[0]
+            aggregate = group.aggregate
+            mature = group.attribution_mature
+            notes = group.notes
     except NotComparableError as exc:
         reason = str(exc)
         return AggregateDecision(
+            observation_cutoff=cutoff,
             metric=metric,
             blocked=True,
             reason=reason,
@@ -145,20 +182,10 @@ def evaluate_aggregate_request(
             display=None,
             reasons=(reason,),
         )
-    except InvalidMetricInput as exc:
-        reason = str(exc)
-        return AggregateDecision(
-            metric=metric,
-            blocked=True,
-            reason=reason,
-            alternative="检查投放事实输入后重新请求合计",
-            value=None,
-            display=None,
-            reasons=(reason,),
-        )
     except AdMetricsError as exc:
         reason = str(exc)
         return AggregateDecision(
+            observation_cutoff=cutoff,
             metric=metric,
             blocked=True,
             reason=reason,
@@ -176,6 +203,9 @@ def evaluate_aggregate_request(
         alternative=None,
         value=getattr(total, metric),
         display=total.display.get(metric),
+        observation_cutoff=cutoff,
+        attribution_mature=mature,
+        notes=notes,
         reasons=(),
     )
 

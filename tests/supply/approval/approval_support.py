@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 
-from access.scope import ControlledIdentity, Role
+from access.scope import ControlledIdentity, ErpAuthorization, ErpRegistry, Role
 from supply.policy import ApprovalNode
 
 PURCHASE_MANAGER = ApprovalNode.PURCHASE_MANAGER
@@ -41,6 +41,10 @@ OWNER_DAVE = make_identity("owner-dave", nodes=(OWNER,))
 # 本身持有审批节点授权的发起人（用于核验不得自审）
 PM_INITIATOR = make_identity("pm-initiator", nodes=(PURCHASE_MANAGER,), role=Role.BUYER)
 FIN_INITIATOR = make_identity("fin-initiator", nodes=(FINANCE_REVIEW,), role=Role.BUYER)
+
+
+def execution_registry() -> ErpRegistry:
+    return ErpRegistry({PLANNER.identity_id: ErpAuthorization({"STORE-A"}, {"erp_write"})})
 
 
 def standard_pool() -> list[ControlledIdentity]:

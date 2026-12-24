@@ -32,9 +32,12 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Context, Decimal, InvalidOperation
 from enum import StrEnum
 
+from access.scope import PermissionDenied
+from access.scope.identity import freeze_grants
 from supply.dedup import Draft
 
 __all__ = [
@@ -135,7 +138,7 @@ class StopCheckInput:
       只读草稿快照。不同键属于 duplicate_intent（Q-050），不在此停止；
       同键时当前请求或已有草稿的 SKU、观察日、补货范围缺失不得静默放行，
       归 idempotency_conflict。
-    - ``candidate_suppliers``：候选供应商序列，任一 ``compliance == "ok"``
+    - ``candidate_suppliers``：候选供应商序列，任一标识有效且 ``compliance == "ok"``
       即通过合规过滤。
     """
 
@@ -307,9 +310,17 @@ def _is_missing_scope(value: object) -> bool:
     """补货范围缺失：None/空值，或店仓组合任一部分为空。"""
     if _is_missing(value):
         return True
-    if isinstance(value, (tuple, list)) and len(value) == 2:
+    if isinstance(value, tuple) and len(value) == 2:
         return any(_is_missing(part) for part in value)
     return False
+
+
+def _valid_scope(value: object) -> bool:
+    try:
+        freeze_grants((value,), allow_pairs=True)
+    except PermissionDenied:
+        return False
+    return True
 
 
 def _check_idempotency(payload: StopCheckInput) -> StopIssue | None:
@@ -328,34 +339,41 @@ def _check_idempotency(payload: StopCheckInput) -> StopIssue | None:
 
     label = _safe_draft_label(draft.draft_id)
     quantity = payload.suggested_qty
-    quantity_valid = isinstance(quantity, int) and not isinstance(quantity, bool)
-    quantity_mismatch = not quantity_valid or quantity != draft.quantity
+    draft_valid = type(draft.quantity) is int and draft.quantity > 0
+    quantity_valid = type(quantity) is int and quantity > 0
+    quantity_mismatch = not draft_valid or not quantity_valid or quantity != draft.quantity
 
     # Q-025、Q-051：意图字段缺失无法确认一致，不得静默放行。
-    missing_fields: list[str] = []
-    if _is_missing(payload.sku) or _is_missing(draft.sku):
-        missing_fields.append("SKU")
-    if _is_missing(payload.observation_date) or _is_missing(draft.observation_date):
-        missing_fields.append("观察日")
-    if _is_missing_scope(payload.scope) or _is_missing_scope(draft.scope):
-        missing_fields.append("补货范围")
-
     intent_problems: list[str] = []
-    if missing_fields:
-        intent_problems.append(f"{'、'.join(missing_fields)}缺失")
-    else:
-        if payload.sku != draft.sku:
-            intent_problems.append("SKU不一致")
-        if payload.observation_date != draft.observation_date:
-            intent_problems.append("观察日不一致")
-        if payload.scope != draft.scope:
-            intent_problems.append("补货范围不一致")
+    if _is_missing(payload.sku) or _is_missing(draft.sku):
+        intent_problems.append("SKU缺失")
+    elif not isinstance(payload.sku, str) or not isinstance(draft.sku, str):
+        intent_problems.append("SKU格式无效")
+    elif payload.sku != draft.sku:
+        intent_problems.append("SKU不一致")
+
+    dates = (payload.observation_date, draft.observation_date)
+    if any(_is_missing(day) for day in dates):
+        intent_problems.append("观察日缺失")
+    elif any(not isinstance(day, date) or isinstance(day, datetime) for day in dates):
+        intent_problems.append("观察日格式无效")
+    elif payload.observation_date != draft.observation_date:
+        intent_problems.append("观察日不一致")
+
+    if _is_missing_scope(payload.scope) or _is_missing_scope(draft.scope):
+        intent_problems.append("补货范围缺失")
+    elif not (_valid_scope(payload.scope) and _valid_scope(draft.scope)):
+        intent_problems.append("补货范围格式无效")
+    elif payload.scope != draft.scope:
+        intent_problems.append("补货范围不一致")
 
     if not quantity_mismatch and not intent_problems:
         return None
 
     if quantity_mismatch:
-        if quantity_valid:
+        if not draft_valid:
+            detail = f"同一幂等键已存在草稿 {label}，草稿数量缺失或无效"
+        elif quantity_valid:
             detail = (
                 f"同一幂等键已存在草稿 {label}（数量 {draft.quantity}），"
                 f"本次数量 {quantity} 不一致"
@@ -397,12 +415,22 @@ def _check_suppliers(payload: StopCheckInput) -> StopIssue | None:
             StopReason.NO_COMPLIANT_SUPPLIER,
             "候选供应商资料为空，无合规供应商，停止补货（no_compliant_supplier）",
         )
+    invalid = False
     for item in candidates:
         compliance = item.compliance if isinstance(item, SupplierCandidate) else getattr(
             item, "compliance", None
         )
+        supplier_id = getattr(item, "supplier_id", None)
+        if not isinstance(supplier_id, str) or not supplier_id.strip() or not isinstance(compliance, str):
+            invalid = True
+            continue
         if compliance == "ok":
             return None
+    if invalid:
+        return StopIssue(
+            StopReason.NO_COMPLIANT_SUPPLIER,
+            "候选供应商资料格式无效，且无合规供应商，停止补货（no_compliant_supplier）",
+        )
     return StopIssue(
         StopReason.NO_COMPLIANT_SUPPLIER,
         f"候选供应商 {total} 家，合规状态（compliance）均不为 ok，"
@@ -475,7 +503,7 @@ def detect_stops(payload: StopCheckInput) -> StopResult:
     others = issues[1:]
     message = primary.message
     if others:
-        extra = "、".join(f"{issue.reason}（{issue.reason.label}）" for issue in others)
+        extra = "；".join(issue.message for issue in others)
         message = f"{message}；同时命中：{extra}"
     return StopResult(
         status=StopStatus.STOPPED,

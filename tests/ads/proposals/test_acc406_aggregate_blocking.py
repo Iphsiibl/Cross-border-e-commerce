@@ -5,11 +5,13 @@
 先于实现编写，首轮预期失败。
 """
 
+from datetime import date, timezone
 from decimal import Decimal
 
 import pytest
 
 from access.scope import PermissionDenied
+from ads.metrics import AdScope
 from ads.proposals import (
     MISSING_ATTRIBUTION_ALTERNATIVE,
     AggregateRequest,
@@ -84,6 +86,66 @@ def test_missing_window_and_currency_together_list_both_reasons():
 # ---------------------------------------------------------------------------
 # 合规合计与不可聚合边界
 # ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("day,tz,mature", [
+    (5, timezone.utc, False), (14, timezone.utc, True), (14, None, None),
+])
+def test_aggregate_retains_attribution_context(day, tz, mature):
+    cutoff = date(2026, 10, day)
+    scope = AdScope("shop", "US", date(2026, 9, 1), date(2026, 9, 30), tz)
+    fact = make_fact(window=14, business_date=date(2026, 9, 30))
+    decision = evaluate_aggregate_request(
+        AggregateRequest([fact], scope=scope, observation_cutoff=cutoff), actor=reader()
+    )
+    assert decision.value == Decimal("0.125")
+    assert decision.observation_cutoff == cutoff
+    assert decision.attribution_mature is mature
+    payload = decision.to_dict()
+    assert payload["observation_cutoff"] == cutoff.isoformat()
+    assert payload["attribution_mature"] is mature
+    assert ("暂估" in "".join(payload["notes"])) == (mature is not True)
+
+
+def test_scoped_aggregate_never_silently_includes_or_drops_outside_dates():
+    cutoff = date(2026, 10, 5)
+    scope = AdScope("shop", "US", date(2026, 9, 1), date(2026, 9, 30), timezone.utc)
+    records = [make_fact(), make_fact(business_date=date(2026, 10, 1))]
+    result = evaluate_aggregate_request(
+        AggregateRequest(records, scope=scope, observation_cutoff=cutoff), actor=reader()
+    )
+    assert result.blocked and result.value is None and "范围" in result.reason
+    assert result.observation_cutoff == cutoff
+
+
+def test_grouped_aggregate_preserves_all_distinct_blocking_reasons():
+    cutoff = date(2026, 10, 5)
+    scope = AdScope("shop", "US", date(2026, 9, 1), date(2026, 9, 30), timezone.utc)
+    records = [make_fact(business_date=None), make_fact(campaign=None), make_fact(campaign=None)]
+    result = evaluate_aggregate_request(
+        AggregateRequest(records, scope=scope, observation_cutoff=cutoff), actor=reader()
+    )
+    assert result.blocked and result.value is None and result.observation_cutoff == cutoff
+    assert "缺业务日期" in result.reason and "缺少活动" in result.reason
+    assert len(result.reasons) == 2
+    assert "业务日期" in result.alternative and "活动" in result.alternative
+
+
+def test_blocked_aggregate_retains_supplied_cutoff():
+    cutoff = date(2026, 10, 5)
+    scope = AdScope("shop", "US", date(2026, 9, 1), date(2026, 9, 30), timezone.utc)
+    result = evaluate_aggregate_request(
+        AggregateRequest([make_fact(window=None)], scope=scope, observation_cutoff=cutoff),
+        actor=reader(),
+    )
+    assert result.blocked and result.value is None
+    assert result.observation_cutoff == cutoff
+
+
+def test_unscoped_aggregate_cannot_claim_maturity():
+    result = evaluate_aggregate_request(AggregateRequest([make_fact()]), actor=reader())
+    assert result.attribution_mature is None
+    assert "暂估" in "".join(result.notes)
 
 
 def test_valid_same_group_records_return_weighted_acos():

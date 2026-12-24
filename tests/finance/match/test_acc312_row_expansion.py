@@ -24,9 +24,10 @@ def test_acc312_row_expansion_flags_o1_and_compares_three_details(o1_expansion_s
     assert "行膨胀" in entry.note or "逐条" in entry.note
 
     assert len(result.matched) == 3
-    assert len(result.differences) == 3
+    assert len(result.differences) == 1
+    assert result.differences[0].settlement_record_id == "SET-1-S2"
 
-    rows = {row.record_id: row for row in result.differences}
+    rows = {row.settlement_record_id: row for row in result.matched}
     assert rows["SET-1-S1"].expected == Decimal("600")
     assert rows["SET-1-S1"].actual == Decimal("600")
     assert rows["SET-1-S1"].difference == Decimal("0")
@@ -42,7 +43,7 @@ def test_acc312_row_expansion_flags_o1_and_compares_three_details(o1_expansion_s
         row.expected == Decimal("800") and row.actual == Decimal("780")
         for row in result.differences
     )
-    assert sorted(row.actual for row in result.differences) == [
+    assert sorted(row.actual for row in result.matched) == [
         Decimal("-100"),
         Decimal("280"),
         Decimal("600"),
@@ -88,5 +89,5 @@ def test_acc312_single_line_order_is_not_flagged_as_expansion():
     result = reconcile_snapshot(snapshot)
     assert result.row_expansion_flag is False
     assert result.row_expansion == ()
-    assert len(result.differences) == 1
-    assert result.differences[0].difference == Decimal("0")
+    assert result.differences == ()
+    assert result.matched[0].difference == Decimal("0")

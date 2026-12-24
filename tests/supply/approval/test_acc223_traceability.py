@@ -23,13 +23,14 @@ from supply.policy import (
     decide_action_policy,
 )
 
+from approval_support import execution_registry
 from approval_support import PLANNER, PM_ALICE, SimulatedErp, standard_pool, stepping_clock
 
 PURCHASE_MANAGER = ApprovalNode.PURCHASE_MANAGER
 
 
 def test_acc223_query_by_idempotency_key_returns_full_trace_from_decision_to_execution():
-    control = ControlPlane(clock=stepping_clock())
+    control = ControlPlane(clock=stepping_clock(), erp_registry=execution_registry())
     erp = SimulatedErp()
 
     intent = ActionIntent(ActionType.WRITE, Decimal("4800"), idempotency_key="K1")
@@ -46,6 +47,7 @@ def test_acc223_query_by_idempotency_key_returns_full_trace_from_decision_to_exe
     )
     approval = control.create_approval(
         initiator=PLANNER,
+        scope="STORE-A",
         required_nodes=(PURCHASE_MANAGER,),
         object_ref="PO-2026-0001",
         idempotency_key="K1",

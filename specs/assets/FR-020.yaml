@@ -5,14 +5,16 @@ rules: |
   【处理规则】
   - 遇阻即停：不越权、不硬凑、不擅自减量。〔§9.2.3 L2664、§16 L3312、C-08〕
   - 六类停止原因固定：销量缺失 missing_sales、库存为负 negative_inventory、箱规为 0 invalid_carton、货值超预算 budget_conflict、同幂等键换数量 idempotency_conflict、无合规供应商 no_compliant_supplier。〔§9.2.3 L2666-2671、Q-024〕
+  - 资料缺失、格式错误与实际冲突分别说明。无可用销量窗口归 missing_sales，窗口清洗见 FR-019。本地或 FBA 库存缺失、负数或非整数归 negative_inventory。箱规缺失或非正整数归 invalid_carton。货值或预算缺失、非法、非有限或为负归 budget_conflict。〔Q-071，D-010〕
+  - 同键时数量、SKU、观察日或范围缺失或不一致归 idempotency_conflict。范围仅接受非空店铺或完整店仓二元组，双方相同的畸形范围也停止。候选资料缺失、无效或无有效标识且 compliance 为 ok 的供应商时归 no_compliant_supplier。〔Q-071，D-010〕
   - 检测时点：计算前（销量缺失、库存为负）、取整前（箱规为 0）、计算后（货值超预算、幂等冲突）；供应商合规过滤阶段检测无合规供应商。〔L1160、Q-024〕
   - 停止时返回停止状态与对应原因，并给出可读提示。〔L1168、ACC-024、§11.3 L3024〕
   - 窗口、库存或规则资料不足以确定口径时同样停止并说明缺失项。〔§9.6 L2928、Q-025〕
   - 零缺口不属于停止原因。〔Q-024、Q-025〕
   【输出】停止状态与停止原因（stop_reason）。
-  【异常与边界】同一输入同时满足多类原因时返回首个命中原因并附其余命中列表。
+  【异常与边界】同一输入按上述检测时点及同阶段列出顺序取首个命中为 stop_reason，其余命中按相同顺序列入 other_reasons，每类只列一次。〔Q-072，R-02〕
   【并发与副作用】停止不产生草稿、PO 或 ERP 写入；停止结果同样写入账本（FR-033）。
 acceptance:
   ACC-012: 分别构造销量窗口缺失、on_hand=-1、箱规 0、货值 600000 CNY 超预算 500000、同幂等键已存在数量 240 的草稿而本次为 230、候选供应商 compliance 均不为 ok 六组输入，依次返回 stop_reason 为 missing_sales、negative_inventory、invalid_carton、budget_conflict、idempotency_conflict、no_compliant_supplier，且六组均无草稿、PO 或 ERP 写入；六类全部通过才达标。
-  ACC-024: 对 ACC-012 的六组输入，输出均包含可读的停止说明（缺失项或冲突项名称），不出现堆栈、内部配置或密钥，也不出现自动减量后的建议数量。
-  ACC-206: 构造货值 600000 且预算 500000 的输入，建议量保持计算值不变（不降到预算内），状态为 budget_conflict；同一输入同时命中 negative_inventory 与 invalid_carton 时，返回首个命中原因并附另一命中项。
+  ACC-024: 对 ACC-012 的六组输入，输出均包含可读的停止说明（缺失项或冲突项名称），不出现堆栈、内部配置或密钥，也不出现自动减量后的建议数量。缺 FBA、非法箱规、缺预算、同键双方范围均为单元素元组、无标识供应商自报 ok 时分别给出对应代码和缺失或非法提示（Q-071）。
+  ACC-206: 构造货值 600000 且预算 500000 的输入，建议量保持计算值不变（不降到预算内），状态为 budget_conflict；库存为负且箱规为 0 时先报 negative_inventory，再列 invalid_carton。六类同时命中时 stop_reason 为 missing_sales，other_reasons 依次为 negative_inventory、invalid_carton、budget_conflict、idempotency_conflict、no_compliant_supplier（Q-072）。

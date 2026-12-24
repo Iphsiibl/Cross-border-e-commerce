@@ -60,11 +60,19 @@ tasks:
       本轮独立复审定向 92 项通过。补验组合缺项、极端贡献率展示及 CLI 解码失败。
   T-104:
     title: 建立结算匹配快照
-    status: IN_REVIEW
+    status: DONE
+    evidence: |-
+      2026-12-25 最终需求负责人兼验收人（本次会话项目方）按 S-001 V1.2 与第三批业务验收清单确认：“我确认以上业务验收内容验收通过。”
+      python -m pytest -q tests/finance/match，55 项通过。
+      ACC-031 复合键匹配，费率版本冲突保留双方，缺依据标待核对，零差额不列入差异表。
+      ACC-312 两次结算与一次退款逐行配对，无重复计费，歧义行未匹配。
+      ACC-313 同一截点复用快照，两条新增调整仅进入新截点，拒绝还原未冻结的历史截点。
+      ACC-314 符号缺失或非法时停止，退款预期 −100、实际扣 90 时差额为 +10。
+      ACC-315 ERP 530 与 Agent 300 相差 230 USD。未单列核算周期时按观察日自然月对照，不可比项保留原因且差额为空。
     accepts: [ACC-031, ACC-312, ACC-313, ACC-314, ACC-315]
     depends_on: [T-103]
     write_scope: [src/finance/match, tests/finance/match]
-    questions: [Q-005, Q-035, Q-036]
+    questions: [Q-005, Q-035, Q-036, Q-075, Q-076, Q-077, Q-078]
     tests:
       - tests/finance/match/test_acc031_match_and_differences.py
       - tests/finance/match/test_acc312_row_expansion.py
@@ -75,6 +83,10 @@ tasks:
       - tests/finance/match/test_snapshot_concurrency.py
     verify: |-
       python -m pytest -q tests/finance/match
+      再次复审 55 项通过。ACC-314 缺失与非法符号并存时整批停止，按两种输入顺序核对提示和空结果。
+      复审修复后 53 项通过。按数据集、范围、内容版本及观察日定位快照，未缓存的历史截点拒绝还原。核对利润桥来源周期、跨月待核对及金额展示一致性。
+      2026-12-24 D-010 修复后 48 项通过。核对明细标识、退款符号、费率冲突、零差额与不可比空值。
+      2026-12-24 复核通过现有测试，配对、符号、费率及双口径仍待确认，评审退回并阻塞。
       完成标准：全部关联 ACC 通过。复合键匹配无重复计费，同一截点复用快照，新增两条调整仅进入下一截点，不可比项有原因。
   T-105:
     title: 输出可追溯的有序差异表
@@ -82,7 +94,7 @@ tasks:
     accepts: [ACC-041, ACC-316, ACC-317, ACC-318, ACC-319]
     depends_on: [T-104]
     write_scope: [src/finance/differences, tests/finance/differences]
-    questions: [Q-001]
+    questions: [Q-001, Q-077]
     verify: |-
       python -m pytest -q tests/finance/differences
       完成标准：全部关联 ACC 通过。CLI 可按原单号和记录键回溯，缺费率只标待核对。按金额、证据、期限排序，无依据置信度不改变排序。
@@ -221,11 +233,17 @@ tasks:
       本轮独立复审定向 65 项通过。重验证店仓授权和并发幂等。
   T-303:
     title: 检测六类停止条件
-    status: IN_REVIEW
+    status: DONE
+    evidence: |-
+      2026-12-25 最终需求负责人兼验收人（本次会话项目方）按 S-001 V1.2 与第三批业务验收清单确认：“我确认以上业务验收内容验收通过。”
+      python -m pytest -q tests/supply/stops，127 项通过。
+      ACC-012 六类停止原因均按约定返回，未新增草稿、PO 或 ERP 写入。
+      ACC-024 提示指明缺失项或冲突项，无堆栈、内部配置、密钥或自动减量建议。
+      ACC-206 货值 600000 CNY 超预算 500000 CNY 时保留原量，多因命中按规定顺序返回主因和其余原因。
     accepts: [ACC-012, ACC-024, ACC-206]
     depends_on: [T-302]
     write_scope: [src/supply/stops, tests/supply/stops]
-    questions: [Q-024, Q-025]
+    questions: [Q-024, Q-025, Q-071, Q-072]
     tests:
       - tests/supply/stops/test_acc012_six_stops.py
       - tests/supply/stops/test_acc024_messages.py
@@ -234,6 +252,10 @@ tasks:
       - tests/supply/stops/test_stops_concurrency.py
     verify: |-
       python -m pytest -q tests/supply/stops
+      再次复审 127 项通过。ACC-024 同键双方 SKU 或观察日格式均无效时停止，字段缺失与范围冲突分别提示。
+      复审修复后 124 项通过。核对同键双方数量均为正整数，异常数量不回显原始文本，多因提示区分资料缺失和实际冲突。
+      2026-12-24 D-010 修复后 117 项通过。核对同键畸形范围、无效供应商和六类停止原因。
+      2026-12-24 复核通过现有测试，缺失及非法资料归类待确认，评审退回并阻塞。
       完成标准：全部关联 ACC 通过。分别触发六类停止原因，核对代码与可读提示，无新增草稿、PO 或 ERP 写入，超预算不减量。
   T-304:
     title: 标注建议审批路由
@@ -255,7 +277,7 @@ tasks:
     accepts: [ACC-011, ACC-201, ACC-202, ACC-203, ACC-204, ACC-205, ACC-226, ACC-227, ACC-228, ACC-229, ACC-230, ACC-231]
     depends_on: [T-303, T-304, T-310]
     write_scope: [src/supply/replenish, tests/supply/replenish]
-    questions: [Q-023, Q-024, Q-025, Q-037, Q-038, Q-039, Q-042]
+    questions: [Q-023, Q-024, Q-025, Q-037, Q-038, Q-039, Q-042, Q-071, Q-072]
     verify: |-
       python -m pytest -q tests/supply/replenish
       完成标准：全部关联 ACC 通过。按 V1.0 核验促销及取消清洗、库存互斥、五次并发只读复算，再以标准算例复算净缺口 230、建议 240、货值 4800 和 auto。核对零缺口、窗口选择与并发一致性，ERP 不可比或有差异时暂停转单。
@@ -281,11 +303,18 @@ tasks:
       本轮独立复审定向 92 项通过。补验未知动作输入隔离和并发分档诊断一致性。
   T-307:
     title: 验证审批状态迁移与账本
-    status: IN_REVIEW
+    status: DONE
+    evidence: |-
+      2026-12-25 最终需求负责人兼验收人（本次会话项目方）按 S-001 V1.2 与第三批业务验收清单确认：“我确认以上业务验收内容验收通过。”
+      python -m pytest -q tests/supply/approval，77 项通过。
+      ACC-026 拒绝跳步、自审、越权及跨店仓操作，状态不变且无 ERP 写入。
+      ACC-221 串行审批、驳回及终态限制符合约定，并发批准仅生效一次，并发执行仅写一次模拟 ERP。
+      ACC-222 账本按序追加，发布规则版本不可变，缺失或不符时禁止写入，演练与模拟写入分别留痕。
+      ACC-223 幂等键与审批引用可追溯，拒绝付款同样留痕。账本仅同进程有效，重启失效。
     accepts: [ACC-026, ACC-221, ACC-222, ACC-223]
     depends_on: [T-306]
     write_scope: [src/supply/approval, tests/supply/approval]
-    questions: [Q-007, Q-014, Q-027, Q-054]
+    questions: [Q-007, Q-014, Q-027, Q-054, Q-073, Q-074, Q-081]
     tests:
       - tests/supply/approval/test_acc026_state_machine_guard.py
       - tests/supply/approval/test_acc221_transitions_and_concurrency.py
@@ -293,6 +322,10 @@ tasks:
       - tests/supply/approval/test_acc223_traceability.py
     verify: |-
       python -m pytest -q tests/supply/approval
+      再次复审 77 项通过。ACC-221～223 核对时钟回调重入、时间倒退及无时区时间拒绝、原键重试、同版本发布规则一致性与意图键一致性。
+      复审修复后 70 项通过。店仓采购单须提供幂等键、风险等级和匹配发布矩阵的节点。核对旧会话引用失效、关联一致性、并发同键唯一写入、回调重入及记账准备失败。
+      2026-12-24 D-010 修复后 58 项通过。核对提交人、驳回阶段、店仓交集、ERP 授权与并发执行。
+      2026-12-24 复核修复 Q-081 后 48 项通过，驳回、提交和执行权限待确认，评审退回并阻塞。
       完成标准：全部关联 ACC 通过。用受控模拟动作核对审批与追加账本，跳步拒绝、并发批准仅一次生效、策略版本缺失不写单，按键可追溯。
   T-308:
     title: 创建待批采购单
@@ -300,9 +333,11 @@ tasks:
     accepts: [ACC-014, ACC-213, ACC-212]
     depends_on: [T-305, T-307]
     write_scope: [src/supply/orders, tests/supply/orders]
-    questions: [Q-007, Q-014, Q-022, Q-023, Q-028, Q-031, Q-037, Q-039, Q-053]
+    questions: [Q-007, Q-014, Q-022, Q-023, Q-028, Q-031, Q-037, Q-039, Q-053, Q-073, Q-074, Q-080, Q-081]
     verify: |-
       python -m pytest -q tests/supply/orders
+      创建审批单时传入 PO 对应的店仓范围，控制面绑定受控 ERP 授权表（Q-074）。
+      按 ADR-0004 验证停止原因及提示可回读，停止时无建单和 ERP 写入。
       完成标准：全部关联 ACC 通过。4800 元建议转单后仍待采购经理批准，未批 ERP 写入为零。五次并发仅一个 PO，供应商不一致且未复核时拒绝。
   T-309:
     title: 执行获批采购并核对模拟回执
@@ -310,9 +345,10 @@ tasks:
     accepts: [ACC-015, ACC-025, ACC-214, ACC-215, ACC-216]
     depends_on: [T-308]
     write_scope: [src/supply/erp, tests/supply/erp]
-    questions: [Q-005, Q-014, Q-022, Q-026, Q-027, Q-028, Q-053]
+    questions: [Q-005, Q-014, Q-022, Q-026, Q-027, Q-028, Q-053, Q-073, Q-074, Q-080, Q-081]
     verify: |-
       python -m pytest -q tests/supply/erp
+      按 ADR-0004 验证同键仅一条成功 erp_write，四条重复调用记录，拒绝和回执不明均不标已执行。
       完成标准：全部关联 ACC 通过。端到端验证单审、多审、驳回及修改重审。五次并发复用唯一回执，ERP 拒绝保留原因与审批记录，核对全程账本。
   T-310:
     title: 核算有效在途数量
@@ -351,11 +387,19 @@ tasks:
       本轮独立复审定向 70 项通过。补验店铺、站点与活动标识的精确比较。
   T-402:
     title: 生成受权限约束的广告建议
-    status: IN_REVIEW
+    status: DONE
+    evidence: |-
+      2026-12-25 最终需求负责人兼验收人（本次会话项目方）按 S-001 V1.2 与第三批业务验收清单确认：“我确认以上业务验收内容验收通过。”
+      python -m pytest -q tests/ads/proposals，85 项通过。
+      ACC-043 预算、竞价及否定词按 L2 管控，无权限时阻断，审批前后广告账户均零写入。
+      ACC-404 点击 29 或订单 2 时拒绝断言并提示风险约束，点击 30 且订单 3 时满足样本门槛。
+      ACC-405 拒绝发起人自审。ACC-406 缺归因窗口时列明阻断原因与补齐分组建议，不输出合计 ACOS。
+      ACC-407 建议单含原因、改动、观察期和停止或回退证据，无执行状态或回执字段。
+      ACC-408 非发起人的授权广告负责人批准后为“已批准待外部执行”，模拟账户写入为零。
     accepts: [ACC-043, ACC-404, ACC-405, ACC-406, ACC-407, ACC-408]
     depends_on: [T-401, T-301]
     write_scope: [src/ads/proposals, tests/ads/proposals]
-    questions: [Q-013, Q-014, Q-015, Q-032, Q-057, Q-058, Q-059]
+    questions: [Q-013, Q-014, Q-015, Q-032, Q-057, Q-058, Q-059, Q-079, Q-080]
     tests:
       - tests/ads/proposals/test_acc043_l2_actions.py
       - tests/ads/proposals/test_acc404_low_sample.py
@@ -366,6 +410,8 @@ tasks:
       - tests/ads/proposals/test_proposals_concurrency.py
     verify: |-
       python -m pytest -q tests/ads/proposals
+      再次复审 85 项通过。ACC-406 分组合计保留多条阻断原因及观察截点，相同原因仅列一次，不返回合计数值。
+      复审修复后 84 项通过。核对权限拒绝时不返回建议单，合计保留截点、归因成熟度与暂估提示，未提供上下文时仅作暂估。
       完成标准：全部关联 ACC 通过。点击 29 或订单 2 时拒绝断言，30 和 3 达到样本门槛。L2 禁止自审，获批也只出建议单，广告账户写入为零。
   T-501:
     title: 拦截注入并升级安全事件

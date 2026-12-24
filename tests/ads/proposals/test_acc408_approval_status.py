@@ -78,7 +78,8 @@ def test_unauthorized_nonself_approver_leaves_pending():
     result = service.approve_proposal(proposal.proposal_id, approver=ads_operator("other-operator"))
     assert result.approved is False
     assert result.reason is not None
-    assert result.proposal.status == "待审批"
+    assert result.proposal is None
+    assert service.get_proposal(proposal.proposal_id, reader=ads_operator()).status == "待审批"
     assert account.write_count == 0
 
 

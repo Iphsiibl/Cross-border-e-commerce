@@ -7,10 +7,28 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import threading
 from collections.abc import Iterable
+from dataclasses import astuple
+from datetime import date
 
 from .model import OrderDetail, ReconciliationSnapshot, SettlementDetail
+
+
+def _source_version(
+    dataset_id: str, scope_id: str, orders: list[OrderDetail], settlements: list[SettlementDetail]
+) -> str:
+    """按内容标识输入版本，保留重复行，忽略加载顺序。"""
+    digest = hashlib.sha256()
+    digest.update(json.dumps([dataset_id, scope_id]).encode())
+    for rows in (orders, settlements):
+        digest.update(b"\n")
+        encoded = (json.dumps(astuple(row), default=str).encode() for row in rows)
+        for line in sorted(encoded):
+            digest.update(line)
+    return digest.hexdigest()
 
 
 class ReconciliationStore:
@@ -20,7 +38,15 @@ class ReconciliationStore:
         self,
         orders: Iterable[OrderDetail] = (),
         settlements: Iterable[SettlementDetail] = (),
+        *,
+        dataset_id: str = "local",
+        scope_id: str = "local",
     ) -> None:
+        # 范围由受控数据源绑定，快照标识本身不授予读取权限。
+        if not all(isinstance(value, str) and value.strip() for value in (dataset_id, scope_id)):
+            raise ValueError("数据集和授权范围标识不能为空")
+        self._dataset_id = dataset_id
+        self._scope_id = scope_id
         order_list = list(orders)
         settlement_list = list(settlements)
         for record in order_list:
@@ -63,15 +89,21 @@ class ReconciliationStore:
             self._settlements.extend(record_list)
 
     def create_snapshot(self, cutoff: str) -> ReconciliationSnapshot:
-        """按观察截点创建或复用快照；同一截点返回同一标识与不可变内容。"""
-        if not isinstance(cutoff, str) or not cutoff.strip():
-            raise ValueError("cutoff 必须是非空字符串")
+        """按日期递增冻结输入。只允许回读已经冻结过的历史截点。"""
+        try:
+            if not isinstance(cutoff, str) or date.fromisoformat(cutoff).isoformat() != cutoff:
+                raise ValueError
+        except ValueError:
+            raise ValueError("cutoff 须为有效的 YYYY-MM-DD 观察日期") from None
         with self._lock:
             existing = self._snapshots.get(cutoff)
             if existing is not None:
                 return existing
+            if self._snapshots and cutoff < next(reversed(self._snapshots)):
+                raise ValueError("该历史截点没有已冻结的快照，无法从当前明细还原")
+            version = _source_version(self._dataset_id, self._scope_id, self._orders, self._settlements)
             snapshot = ReconciliationSnapshot(
-                snapshot_id=f"snap:{cutoff}",
+                snapshot_id=f"snap:{cutoff}:{version}",
                 cutoff=cutoff,
                 orders=tuple(self._orders),
                 settlements=tuple(self._settlements),

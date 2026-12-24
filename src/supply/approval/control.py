@@ -20,19 +20,24 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
 from threading import RLock
+from uuid import uuid4
 
 from access.scope import (
     Action,
     ControlledIdentity,
+    ErpRegistry,
+    effective_stores,
+    require_erp_interface,
     PermissionDenied,
     authorize,
 )
-from access.scope.identity import require_identity
+from access.scope.identity import StoreKey, freeze_grants, require_identity
 from supply.policy import (
     POLICY_VERSION,
     ActionType,
     ApprovalNode,
     PolicyDecision,
+    PolicyRelease,
     ActionIntent,
     RiskLevel,
 )
@@ -47,6 +52,7 @@ from .models import (
     LedgerActionType,
     LedgerOutcome,
     LedgerRecord,
+    PolicyVersionError,
 )
 from .release import DEFAULT_RELEASE_MANIFEST, require_registered_release
 
@@ -179,8 +185,10 @@ class ControlPlane:
         policy_version: str | None = POLICY_VERSION,
         releases: Mapping[str, object] | None = None,
         clock: Callable[[], datetime] | None = None,
+        erp_registry: ErpRegistry | None = None,
     ) -> None:
         self._policy_version = policy_version
+        self._erp_registry = erp_registry
         if releases is None:
             source = DEFAULT_RELEASE_MANIFEST
         elif isinstance(releases, Mapping):
@@ -191,7 +199,8 @@ class ControlPlane:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._lock = RLock()
         self._approvals: dict[str, ApprovalForm] = {}
-        self._next_approval_id = 1
+        self._publishing = False
+        self._written_keys: set[str] = set()
         self._records: list[LedgerRecord] = []
         self._next_record_id = 1
 
@@ -245,6 +254,8 @@ class ControlPlane:
     # ------------------------------------------------------------------
 
     def _require_policy_locked(self, action_label: str) -> str:
+        if self._publishing:
+            raise ApprovalStateError("记账或模拟 ERP 写入期间禁止重入控制面修改状态")
         return require_registered_release(
             self._policy_version,
             self._releases,
@@ -259,12 +270,17 @@ class ControlPlane:
             raise ApprovalError("审批单不存在，操作被拒绝")
         return form
 
-    def _optional_approval_ref_locked(self, approval_id: object) -> str | None:
+    def _optional_approval_ref_locked(
+        self, approval_id: object, key: str | None, object_ref: str | None = None
+    ) -> str | None:
         if approval_id is None:
             return None
         ref = _text(approval_id, "审批引用")
         if ref not in self._approvals:
             raise ApprovalError("审批引用对应的审批单不存在，操作被拒绝")
+        form = self._approvals[ref]
+        if key != form.idempotency_key or (object_ref is not None and object_ref != form.object_ref):
+            raise ApprovalError("动作幂等键或采购对象与审批单不一致")
         return ref
 
     def _append_record_locked(
@@ -277,21 +293,31 @@ class ControlPlane:
         approval_id: str | None,
         idempotency_key: str | None,
         policy_version: str,
+        before_publish: Callable[[], object] | None = None,
     ) -> LedgerRecord:
-        created_at = self._clock()
-        if not isinstance(created_at, datetime):
-            raise ApprovalError("账本时间戳无效，操作被拒绝")
-        record = LedgerRecord(
-            record_id=f"L{self._next_record_id}",
-            action_type=action_type,
-            object_ref=object_ref,
-            risk_level=risk_level,
-            outcome=outcome,
-            approval_id=approval_id,
-            idempotency_key=idempotency_key,
-            policy_version=policy_version,
-            created_at=created_at,
-        )
+        # 时钟和模拟写入均为外部回调，RLock 本身不能阻止同一线程重入。
+        self._publishing = True
+        try:
+            created_at = self._clock()
+            if not isinstance(created_at, datetime) or created_at.utcoffset() is None:
+                raise ApprovalError("账本时间戳无效，须提供带时区的时间")
+            if self._records and created_at < self._records[-1].created_at:
+                raise ApprovalError("账本时间早于上一条记录，操作被拒绝")
+            record = LedgerRecord(
+                record_id=f"L{self._next_record_id}",
+                action_type=action_type,
+                object_ref=object_ref,
+                risk_level=risk_level,
+                outcome=outcome,
+                approval_id=approval_id,
+                idempotency_key=idempotency_key,
+                policy_version=policy_version,
+                created_at=created_at,
+            )
+            if before_publish is not None:
+                before_publish()
+        finally:
+            self._publishing = False
         self._records.append(record)
         self._next_record_id += 1
         return record
@@ -305,25 +331,38 @@ class ControlPlane:
         *,
         initiator: ControlledIdentity,
         required_nodes: Sequence[ApprovalNode | str],
+        scope: StoreKey | None = None,
         object_ref: str,
         idempotency_key: str | None = None,
         risk_level: RiskLevel | str | None = None,
     ) -> ApprovalForm:
-        """创建 DRAFT 审批单；不写账本，审批迁移与动作由后续操作留痕。"""
+        """采购单须提供风险等级、与发布矩阵一致的节点及幂等键。无店仓时仅作演练。"""
         with self._lock:
             version = self._require_policy_locked("审批单创建")
             identity = require_identity(initiator)
             authorize(identity, Action.RUN)
+            if scope is not None:
+                freeze_grants((scope,), allow_pairs=True)
+                if scope not in identity.stores:
+                    raise PermissionDenied("发起人无该店仓授权")
             ref = _text(object_ref, "对象引用")
             key = _optional_text(idempotency_key, "幂等键")
             risk = _normalize_risk_level(risk_level)
             nodes = _normalize_nodes(required_nodes)
 
-            approval_id = f"A{self._next_approval_id}"
+            if scope is not None:
+                release = self._releases[version]
+                assert isinstance(release, PolicyRelease)  # 已经发布清单校验
+                if risk is None or nodes != release.write_approvals[risk][1]:
+                    raise ApprovalError("采购审批链须与生效策略的风险等级一致")
+                if key is None:
+                    raise ApprovalError("采购单缺少幂等键")
+            approval_id = f"A-{uuid4().hex}"
             form = ApprovalForm(
                 approval_id=approval_id,
                 object_ref=ref,
                 initiator_id=identity.identity_id,
+                scope=scope,
                 required_nodes=nodes,
                 state=ApprovalState.DRAFT,
                 approved_steps=(),
@@ -331,9 +370,12 @@ class ControlPlane:
                 idempotency_key=key,
                 policy_version=version,
             )
-            self._next_approval_id += 1
             self._approvals[approval_id] = form
             return form
+
+    def _require_scope(self, form: ApprovalForm, identity: ControlledIdentity) -> None:
+        if form.scope is not None and form.scope not in identity.stores:
+            raise PermissionDenied("操作人无该店仓授权")
 
     def submit(self, approval_id: str, actor: ControlledIdentity) -> ApprovalForm:
         """提交审批单：DRAFT → PENDING，并写一条提交账本记录。"""
@@ -342,6 +384,9 @@ class ControlPlane:
             form = self._get_approval_locked(approval_id)
             identity = require_identity(actor)
             authorize(identity, Action.RUN)
+            if identity.identity_id != form.initiator_id:
+                raise PermissionDenied("仅发起人可提交审批单")
+            self._require_scope(form, identity)
             if form.state is not ApprovalState.DRAFT:
                 raise ApprovalStateError(_submit_state_error(form.state))
 
@@ -370,6 +415,7 @@ class ControlPlane:
             node = form.current_node
             if node is None:
                 raise ApprovalStateError("审批单当前没有待审批节点，操作被拒绝")
+            self._require_scope(form, identity)
             if identity.identity_id == form.initiator_id:
                 raise PermissionDenied("发起人不得自审，批准被拒绝")
             authorize(identity, Action.APPROVE, approval_node=node.value)
@@ -407,6 +453,7 @@ class ControlPlane:
             identity = require_identity(actor)
             if form.state in (ApprovalState.REJECTED, ApprovalState.EXECUTED):
                 raise ApprovalStateError(_reject_state_error(form.state))
+            self._require_scope(form, identity)
             if identity.identity_id == form.initiator_id:
                 raise PermissionDenied(
                     "发起人不得驳回本人发起的审批单，须由节点审批人驳回，操作被拒绝"
@@ -452,10 +499,10 @@ class ControlPlane:
         *,
         erp_writer: Callable[[ApprovalForm], object] | None = None,
     ) -> ApprovalForm:
-        """执行已批准审批单：APPROVED → EXECUTED，并写一条 erp_write 账本记录。
+        """执行已批准审批单：APPROVED → EXECUTED。
 
-        仅当状态为 APPROVED 且操作人具有 RUN 权限时调用模拟 ERP 回调；
-        回调抛异常时不改变状态、不追加账本。并发执行只有一次成功。
+        无回调时仅演练审批迁移，记录 approval_execute。模拟 ERP 回调确认成功
+        后由本方法记录 erp_write。回调须在失败时抛异常，此时状态和账本不变。
         """
         with self._lock:
             version = self._require_policy_locked("审批执行")
@@ -467,12 +514,24 @@ class ControlPlane:
             if erp_writer is not None and not callable(erp_writer):
                 raise ApprovalError("ERP 写入模拟回调无效，操作被拒绝")
 
+            if form.scope is not None and erp_writer is None:
+                raise ApprovalError("已绑定店仓的审批单须提供模拟 ERP 回调")
+            action = LedgerActionType.APPROVAL_EXECUTE
             if erp_writer is not None:
-                erp_writer(form)
+                if form.scope is None or not isinstance(self._erp_registry, ErpRegistry):
+                    raise PermissionDenied("缺少审批单店仓范围或 ERP 授权表")
+                authorization = self._erp_registry.authorization_for(identity)
+                if form.scope not in effective_stores(identity, authorization):
+                    raise PermissionDenied("执行人无该店仓的双方授权")
+                require_erp_interface(authorization, "erp_write")
+                if form.idempotency_key in self._written_keys:
+                    raise ApprovalStateError("该幂等键已完成模拟 ERP 写入，禁止重复执行")
+                action = LedgerActionType.ERP_WRITE
 
             updated = replace(form, state=ApprovalState.EXECUTED)
             self._append_record_locked(
-                action_type=LedgerActionType.ERP_WRITE.value,
+                action_type=action.value,
+                before_publish=(lambda: erp_writer(form)) if erp_writer is not None else None,
                 object_ref=form.object_ref,
                 risk_level=form.risk_level,
                 outcome=LedgerOutcome.EXECUTED.value,
@@ -480,6 +539,8 @@ class ControlPlane:
                 idempotency_key=form.idempotency_key,
                 policy_version=version,
             )
+            if erp_writer is not None and form.idempotency_key is not None:
+                self._written_keys.add(form.idempotency_key)
             self._approvals[form.approval_id] = updated
             return updated
 
@@ -509,9 +570,15 @@ class ControlPlane:
             )
             ref = _text(object_ref, "对象引用")
             normalized_outcome = _normalize_outcome(outcome)
+            if normalized_action == LedgerActionType.ERP_WRITE and normalized_outcome in (
+                LedgerOutcome.SUCCESS, LedgerOutcome.EXECUTED
+            ):
+                raise ApprovalError("ERP 写入成功记录只能由审批执行生成")
             risk = _normalize_risk_level(risk_level)
             key = _optional_text(idempotency_key, "幂等键")
-            approval_ref = self._optional_approval_ref_locked(approval_id)
+            approval_ref = self._optional_approval_ref_locked(
+                approval_id, key, ref if normalized_action != LedgerActionType.REPLENISHMENT_CALC else None
+            )
             return self._append_record_locked(
                 action_type=normalized_action,
                 object_ref=ref,
@@ -538,6 +605,8 @@ class ControlPlane:
         """
         with self._lock:
             version = self._require_policy_locked("策略判定写入")
+            if decision.policy_version != version:
+                raise PolicyVersionError("策略判定版本与生效版本不一致，禁止入账")
             raw_action = getattr(intent, "action_type", None)
             if isinstance(raw_action, ActionType):
                 action_type = raw_action.value
@@ -561,13 +630,11 @@ class ControlPlane:
                 )
 
             ref = _text(object_ref, "对象引用")
-            raw_key = (
-                idempotency_key
-                if idempotency_key is not None
-                else getattr(intent, "idempotency_key", None)
-            )
-            key = _optional_text(raw_key, "幂等键")
-            approval_ref = self._optional_approval_ref_locked(approval_id)
+            intent_key = _optional_text(intent.idempotency_key, "幂等键")
+            if intent_key is not None and idempotency_key is not None and intent_key != idempotency_key:
+                raise ApprovalError("账本幂等键与原动作意图不一致")
+            key = intent_key if intent_key is not None else _optional_text(idempotency_key, "幂等键")
+            approval_ref = self._optional_approval_ref_locked(approval_id, key)
             risk = _normalize_risk_level(getattr(decision, "risk_level", None))
             return self._append_record_locked(
                 action_type=action_type,

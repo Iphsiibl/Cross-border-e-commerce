@@ -27,12 +27,14 @@ def first_batch_store():
     orders = [
         OrderDetail(
             "ORD-1-S1",
+            detail_id="S1",
             expected_amount="600",
             rate_version="fee-2026.09",
             **_key("O1", "结算", "USD", "2026-09"),
         ),
         OrderDetail(
             "ORD-1-S2",
+            detail_id="S2",
             expected_amount="300",
             rate_version="fee-2026.09",
             **_key("O1", "结算", "USD", "2026-09"),
@@ -47,6 +49,7 @@ def first_batch_store():
     settlements = [
         SettlementDetail(
             "SET-1-S1",
+            detail_id="S1",
             amount="600",
             sign_semantics="收",
             rate_version="fee-2026.09",
@@ -54,6 +57,7 @@ def first_batch_store():
         ),
         SettlementDetail(
             "SET-1-S2",
+            detail_id="S2",
             amount="280",
             sign_semantics="收",
             rate_version="fee-2026.09",
@@ -90,12 +94,14 @@ def o1_expansion_store():
     orders = [
         OrderDetail(
             "ORD-1-S1",
+            detail_id="S1",
             expected_amount="600",
             rate_version="fee-2026.09",
             **_key("O1", "结算", "USD", "2026-09"),
         ),
         OrderDetail(
             "ORD-1-S2",
+            detail_id="S2",
             expected_amount="300",
             rate_version="fee-2026.09",
             **_key("O1", "结算", "USD", "2026-09"),
@@ -110,6 +116,7 @@ def o1_expansion_store():
     settlements = [
         SettlementDetail(
             "SET-1-S1",
+            detail_id="S1",
             amount="600",
             sign_semantics="收",
             rate_version="fee-2026.09",
@@ -117,6 +124,7 @@ def o1_expansion_store():
         ),
         SettlementDetail(
             "SET-1-S2",
+            detail_id="S2",
             amount="280",
             sign_semantics="收",
             rate_version="fee-2026.09",
