@@ -13,6 +13,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from decimal import Decimal, Inexact, MAX_EMAX, MIN_EMIN, ROUND_DOWN, Rounded, localcontext
+from fractions import Fraction
 from math import isfinite
 from typing import Iterable, Optional, Union
 
@@ -163,6 +164,14 @@ def ratio_meets_threshold(
             len(threshold_percent.as_tuple().digits) + len(denominator.as_tuple().digits),
         )
         return numerator * 100 >= threshold_percent * denominator
+
+
+def fraction_decimal(value: Fraction) -> Decimal:
+    """将精确比值转成 Decimal，保留最终两位展示需要的精度。"""
+    # ratio_percent 会乘以 100，此处扩大分母以保留原单位。
+    result = ratio_percent(Decimal(value.numerator), Decimal(value.denominator * 100))
+    assert result is not None
+    return result
 
 
 def ratio_json(percent: Decimal) -> dict:

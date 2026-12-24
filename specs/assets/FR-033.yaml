@@ -11,5 +11,5 @@ rules: |
   【异常与边界】拒绝与停止的动作同样留痕。
   【并发与副作用】只追加，不修改历史记录。
 acceptance:
-  ACC-222: 执行一次补货计算、一次 PO 创建、一次审批、一次 ERP 写入后，账本按时间顺序有对应记录，每条含 action_type、object_ref、risk_level、outcome、approval_id、idempotency_key、policy_version、created_at；未配置 policy_version 时 PO 创建被拒绝并提示缺少策略版本，账本无该次写入记录。
+  ACC-222: 执行一次补货计算、一次 PO 创建、一次审批、一次 ERP 写入后，账本按时间顺序有对应记录，每条含 action_type、object_ref、risk_level、outcome、approval_id、idempotency_key、policy_version、created_at；未配置 policy_version 时 PO 创建被拒绝并提示缺少策略版本，账本无该次写入记录。发布清单须将阈值及审批矩阵共同登记为 supply_route_v1.0，未登记禁止写入（Q-054）。
   ACC-223: 以幂等键 K1 查询账本，返回该键从判定到执行的全部记录且审批引用与审批单一致；被 deny 的付款意图同样有一条 outcome=deny 的记录。

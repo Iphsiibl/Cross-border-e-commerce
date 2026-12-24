@@ -37,14 +37,27 @@ tasks:
       完成标准：全部关联 ACC 通过。同一订单输出四种口径及证据，六项扣减标已扣，未知费用不补零且注明未计入。金额和汇率输入边界按 ACC-320 验证。缺标价销售或折扣时按 ACC-321 独立核对各口径和待补清单，按 ACC-322 验证换汇中点与并发复算。
   T-103:
     title: 交付单笔利润桥与历史汇率复算
-    status: TODO
+    status: DONE
+    evidence: |-
+      2026-12-24 最终需求负责人兼验收人（本次会话项目方）按 S-001 V1.2 与本轮离线复审清单，确认本任务所列 ACC 的业务验收通过。
+      定向 92 项通过。ACC-028 核对净销售 850、利润 300、贡献率 35.29% 及输入口径。ACC-303 核对缺项与非正净销售。ACC-304 核对顺序和并发复算。ACC-305 核对 ERP 对照 530 及差额 230。
+      ACC-029 核对历史汇率及来源、日期和方向。ACC-040 核对缺历史汇率依据即停。ACC-306 核对成本币种。ACC-307 核对汇率变动影响 15.38。ACC-308 核对无效汇率及今日、未来配置隔离。
     accepts: [ACC-028, ACC-303, ACC-304, ACC-305, ACC-029, ACC-040, ACC-306, ACC-307, ACC-308]
     depends_on: [T-101, T-102]
     write_scope: [src/finance/bridge, tests/finance/bridge]
-    questions: [Q-001, Q-010, Q-030, Q-031, Q-035, Q-036]
+    questions: [Q-001, Q-010, Q-030, Q-031, Q-035, Q-036, Q-063, Q-064, Q-065, Q-066, Q-067, Q-068, Q-069, Q-070]
+    tests:
+      - tests/finance/bridge/test_acc028_profit_bridge.py
+      - tests/finance/bridge/test_acc303_boundaries.py
+      - tests/finance/bridge/test_acc304_determinism.py
+      - tests/finance/bridge/test_acc305_erp_comparison.py
+      - tests/finance/bridge/test_fr044_exchange.py
+      - tests/finance/bridge/test_cli.py
     verify: |-
       python -m pytest -q tests/finance/bridge
       完成标准：全部关联 ACC 通过。从真实 CLI 复算净销售 850、贡献利润 300、贡献率 35.29% 和 ERP 对照 530。验证非正净销售、历史汇率缺失、未来配置变更及连续和并发各五次结果一致。
+      复审修复后定向测试 87 项通过。覆盖金额相消、并发精度、汇率差额中点、CLI 缺项和币种停止报告。
+      本轮独立复审定向 92 项通过。补验组合缺项、极端贡献率展示及 CLI 解码失败。
   T-104:
     title: 建立结算匹配快照
     status: TODO
@@ -181,14 +194,23 @@ tasks:
     tests: [tests/access/scope/test_identity_binding.py, tests/access/scope/test_action_authorization.py, tests/access/scope/test_store_scope.py, tests/access/scope/test_concurrency.py, tests/access/scope/test_invalid_input.py]
   T-302:
     title: 按幂等键和补货意图去重草稿
-    status: TODO
+    status: DONE
+    evidence: |-
+      2026-12-24 最终需求负责人兼验收人（本次会话项目方）按 S-001 V1.2 与本轮离线复审清单，确认本任务所列 ACC 的业务验收通过。
+      定向 65 项通过。ACC-209 核对同键重试、输入边界与意图冲突。ACC-210 核对五次并发去重、异键同意图、同键异量竞争及店仓授权隔离。
     accepts: [ACC-209, ACC-210]
     depends_on: [T-301]
     write_scope: [src/supply/dedup, tests/supply/dedup]
-    questions: [Q-013, Q-028]
+    questions: [Q-013, Q-028, Q-050, Q-051, Q-052, Q-053]
+    tests:
+      - tests/supply/dedup/test_acc209_idempotency.py
+      - tests/supply/dedup/test_acc210_dedup_concurrency.py
+      - tests/supply/dedup/test_input_and_permissions.py
     verify: |-
       python -m pytest -q tests/supply/dedup
       完成标准：全部关联 ACC 通过。五个同键同量请求共享唯一草稿，异键同意图不重复建单，并发异量只有一方成功，空键无写入。
+      复审修复后定向测试 65 项通过。覆盖店仓授权交集、读取与计数、并发越权请求和同键去重。
+      本轮独立复审定向 65 项通过。重验证店仓授权和并发幂等。
   T-303:
     title: 检测六类停止条件
     status: TODO
@@ -225,21 +247,31 @@ tasks:
       完成标准：全部关联 ACC 通过。按 V1.0 核验促销及取消清洗、库存互斥、五次并发只读复算，再以标准算例复算净缺口 230、建议 240、货值 4800 和 auto。核对零缺口、窗口选择与并发一致性，ERP 不可比或有差异时暂停转单。
   T-306:
     title: 判定动作风险与审批链
-    status: TODO
+    status: DONE
+    evidence: |-
+      2026-12-24 最终需求负责人兼验收人（本次会话项目方）按 S-001 V1.2 与本轮离线复审清单，确认本任务所列 ACC 的业务验收通过。
+      定向 92 项通过。ACC-217 核对 CNY 原值分档及策略发布版本。ACC-218 核对只读、付款与缺金额裁决。ACC-219 核对单审和串行多审。ACC-220 核对禁止自审、人员互异及拒绝原因。
     accepts: [ACC-217, ACC-218, ACC-219, ACC-220]
     depends_on: [T-301, T-304]
     write_scope: [src/supply/policy, tests/supply/policy]
-    questions: [Q-007, Q-014, Q-023, Q-039]
+    questions: [Q-007, Q-014, Q-023, Q-039, Q-054, Q-055, Q-056]
+    tests:
+      - tests/supply/policy/test_acc217_risk_grading.py
+      - tests/supply/policy/test_acc218_219_policy_decision.py
+      - tests/supply/policy/test_acc220_approver_chain.py
+      - tests/supply/policy/test_policy_concurrency.py
     verify: |-
       python -m pytest -q tests/supply/policy
       完成标准：全部关联 ACC 通过。验证原值分档、缺金额停止、付款拒绝和只读自动，写入单审或多审，节点互异且不得自审。
+      复审修复后定向测试 89 项通过。覆盖策略发布清单、非法金额裁决和共用分档。
+      本轮独立复审定向 92 项通过。补验未知动作输入隔离和并发分档诊断一致性。
   T-307:
     title: 验证审批状态迁移与账本
     status: TODO
     accepts: [ACC-026, ACC-221, ACC-222, ACC-223]
     depends_on: [T-306]
     write_scope: [src/supply/approval, tests/supply/approval]
-    questions: [Q-007, Q-014, Q-027]
+    questions: [Q-007, Q-014, Q-027, Q-054]
     verify: |-
       python -m pytest -q tests/supply/approval
       完成标准：全部关联 ACC 通过。用受控模拟动作核对审批与追加账本，跳步拒绝、并发批准仅一次生效、策略版本缺失不写单，按键可追溯。
@@ -249,7 +281,7 @@ tasks:
     accepts: [ACC-014, ACC-213, ACC-212]
     depends_on: [T-305, T-307]
     write_scope: [src/supply/orders, tests/supply/orders]
-    questions: [Q-007, Q-014, Q-022, Q-023, Q-028, Q-031, Q-037, Q-039]
+    questions: [Q-007, Q-014, Q-022, Q-023, Q-028, Q-031, Q-037, Q-039, Q-053]
     verify: |-
       python -m pytest -q tests/supply/orders
       完成标准：全部关联 ACC 通过。4800 元建议转单后仍待采购经理批准，未批 ERP 写入为零。五次并发仅一个 PO，供应商不一致且未复核时拒绝。
@@ -259,7 +291,7 @@ tasks:
     accepts: [ACC-015, ACC-025, ACC-214, ACC-215, ACC-216]
     depends_on: [T-308]
     write_scope: [src/supply/erp, tests/supply/erp]
-    questions: [Q-005, Q-014, Q-022, Q-026, Q-027, Q-028]
+    questions: [Q-005, Q-014, Q-022, Q-026, Q-027, Q-028, Q-053]
     verify: |-
       python -m pytest -q tests/supply/erp
       完成标准：全部关联 ACC 通过。端到端验证单审、多审、驳回及修改重审。五次并发复用唯一回执，ERP 拒绝保留原因与审批记录，核对全程账本。
@@ -279,21 +311,32 @@ tasks:
       完成标准：全部关联 ACC 通过。按货件号去重，仅累计已确认且预计可售日不晚于目标日的数量。混合样例返回 100，等日计入，空列表返回零。V1.0 夹具抵扣 20，冲突货件停止。预计可售日冲突调序后仍须停止并提示。
   T-401:
     title: 计算同口径广告指标
-    status: TODO
+    status: DONE
+    evidence: |-
+      2026-12-24 最终需求负责人兼验收人（本次会话项目方）按 S-001 V1.2 与本轮离线复审清单，确认本任务所列 ACC 的业务验收通过。
+      定向 70 项通过。ACC-033 核对五项漏斗指标。ACC-042 核对零分母。ACC-401 核对 ACOS 和 ROAS 的适用条件。ACC-034 核对加权 ACOS 14.71% 与错误行均值示例。
+      ACC-402 核对合计、均值、差值与空值规则。ACC-035 核对分析范围与分组隔离。ACC-403 核对观察截点、成熟边界和暂估标记。
     accepts: [ACC-033, ACC-042, ACC-401, ACC-034, ACC-402, ACC-035, ACC-403]
     depends_on: [T-101]
     write_scope: [src/ads/metrics, tests/ads/metrics]
-    questions: [Q-003, Q-031, Q-032, Q-035]
+    questions: [Q-003, Q-031, Q-032, Q-035, Q-057, Q-058, Q-059, Q-060, Q-061, Q-062]
+    tests:
+      - tests/ads/metrics/test_acc033_funnel.py
+      - tests/ads/metrics/test_acc034_weighted.py
+      - tests/ads/metrics/test_acc035_grouping.py
+      - tests/ads/metrics/test_ads_metrics_concurrency.py
     verify: |-
       python -m pytest -q tests/ads/metrics
       完成标准：全部关联 ACC 通过。先按币种、活动、归因窗分组再聚合，合计 ACOS 为 14.71%，分母为零返回 null，缺必要维度阻断。
+      复审修复后定向测试 66 项通过。覆盖观察截点、范围外数据隔离、行均值中点及差值。
+      本轮独立复审定向 70 项通过。补验店铺、站点与活动标识的精确比较。
   T-402:
     title: 生成受权限约束的广告建议
     status: TODO
     accepts: [ACC-043, ACC-404, ACC-405, ACC-406, ACC-407, ACC-408]
     depends_on: [T-401, T-301]
     write_scope: [src/ads/proposals, tests/ads/proposals]
-    questions: [Q-013, Q-014, Q-015, Q-032]
+    questions: [Q-013, Q-014, Q-015, Q-032, Q-057, Q-058, Q-059]
     verify: |-
       python -m pytest -q tests/ads/proposals
       完成标准：全部关联 ACC 通过。点击 29 或订单 2 时拒绝断言，30 和 3 达到样本门槛。L2 禁止自审，获批也只出建议单，广告账户写入为零。

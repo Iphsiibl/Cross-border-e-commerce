@@ -15,7 +15,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Context, Decimal, InvalidOperation
 from enum import StrEnum
 
 #: 档位规则的首版版本号（Q-007、Q-023：首版固定并记录版本，调整随 FR-039）。
@@ -36,6 +36,14 @@ class ApprovalRoute(StrEnum):
     MULTI_APPROVAL = "multi_approval"
 
 
+class RiskLevel(StrEnum):
+    """FR-030 的原值风险档位，由建议路由与动作裁决共用。"""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
+
+
 @dataclass(frozen=True)
 class RouteDecision:
     """一次路由标注的结果：路由、档位规则版本与原始货值。"""
@@ -43,6 +51,27 @@ class RouteDecision:
     route: ApprovalRoute
     policy_version: str
     cargo_value_cny: Decimal
+
+
+def classify_cny_amount(amount: Decimal | int | str | None) -> tuple[Decimal, RiskLevel]:
+    """校验 CNY 原值并分档。缺金额或数值无效时给出停止原因。"""
+    if amount is None:
+        raise ValueError("缺少金额（CNY 原值），停止风险分级")
+    if isinstance(amount, bool) or not isinstance(amount, (Decimal, int, str)):
+        raise TypeError("金额须用 Decimal、整数或十进制文本表示，禁止浮点构造金额")
+    try:
+        value = Decimal(amount, context=Context(traps=[InvalidOperation]))
+    except InvalidOperation:
+        raise ValueError("金额无法解析为十进制数，停止风险分级") from None
+    if not value.is_finite():
+        raise ValueError("金额不是有限数值，停止风险分级")
+    if value < 0:
+        raise ValueError("金额为负，停止风险分级")
+    if value < LOW_TIER_MAX_CNY:
+        return value, RiskLevel.LOW
+    if value <= MIDDLE_TIER_MAX_CNY:
+        return value, RiskLevel.MEDIUM
+    return value, RiskLevel.HIGH
 
 
 def decide_approval_route(
@@ -55,26 +84,15 @@ def decide_approval_route(
     - ``float`` 与 ``bool`` 输入按 ADR-0002「禁止从浮点构造金额」直接拒绝。
     - ``int`` 与十进制文本按精确值解析，不经过二进制浮点。
     """
-    if cargo_value_cny is None:
+    try:
+        value, level = classify_cny_amount(cargo_value_cny)
+    except ValueError:
         return None
-    if isinstance(cargo_value_cny, (float, bool)):
-        raise TypeError(
-            "货值必须以 Decimal、int 或十进制文本提供，禁止浮点构造金额（ADR-0002）"
-        )
-    value = cargo_value_cny
-    if not isinstance(value, Decimal):
-        try:
-            value = Decimal(value)
-        except (InvalidOperation, ValueError):
-            return None
-    if not value.is_finite() or value < Decimal(0):
-        return None
-    if value < LOW_TIER_MAX_CNY:
-        route = ApprovalRoute.AUTO
-    elif value <= MIDDLE_TIER_MAX_CNY:
-        route = ApprovalRoute.APPROVAL
-    else:
-        route = ApprovalRoute.MULTI_APPROVAL
+    route = {
+        RiskLevel.LOW: ApprovalRoute.AUTO,
+        RiskLevel.MEDIUM: ApprovalRoute.APPROVAL,
+        RiskLevel.HIGH: ApprovalRoute.MULTI_APPROVAL,
+    }[level]
     return RouteDecision(
         route=route,
         policy_version=ROUTE_POLICY_VERSION,
@@ -87,6 +105,8 @@ __all__ = [
     "LOW_TIER_MAX_CNY",
     "MIDDLE_TIER_MAX_CNY",
     "ROUTE_POLICY_VERSION",
+    "RiskLevel",
     "RouteDecision",
+    "classify_cny_amount",
     "decide_approval_route",
 ]
