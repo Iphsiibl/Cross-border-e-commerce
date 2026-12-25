@@ -102,10 +102,12 @@ _WEEKEND = r"(?:本|这|下)?周末"
 _WEEK_PERIOD = r"(?:本|这|下|下下)?(?:周|星期)"
 _MONTH = r"(?:本|这|下|下下)?个?月"
 _MONTH_DAY = rf"(?:{_MONTH})\s*{_CN_NUMBER}\s*[号日]"
-_MONTH_PERIOD = rf"(?:{_MONTH}(?:底|末|初)?|年(?:底|末|初)?)"
+_MONTH_PERIOD = rf"(?:{_MONTH}(?:底|末|初|上旬|中旬|下旬)?|年(?:底|末|初)?)"
+#: 裸日期「15 号前」；只认「号」不认「日」，避免把「30 日内申请」当期限。
+_DAY_OF_MONTH = rf"{_CN_NUMBER}\s*号"
 _RELATIVE_PERIOD = (
-    rf"(?:{_WEEKDAY}|{_WEEKEND}|{_MONTH_DAY}|{_MONTH_PERIOD}|{_WEEK_PERIOD})"
-    rf"{_TIME_SUFFIX}"
+    rf"(?:{_WEEKDAY}|{_WEEKEND}|{_MONTH_DAY}|{_MONTH_PERIOD}|{_DAY_OF_MONTH}|"
+    rf"{_WEEK_PERIOD}){_TIME_SUFFIX}"
 )
 _REFUND_ACTION = (
     r"(?:到账|退还|退回|返还|"
@@ -115,7 +117,8 @@ _REFUND_ACTION = (
 )
 
 #: 客户指代；与「安排／处理」同现时构成对客户的直接承诺。
-_CUSTOMER_REF = r"(?:为您|给您们?|给你|帮您|帮你|您的|你的)"
+#: 覆盖「为您／给你们／替您／帮你们／您的／你们的」等第二人称指代。
+_CUSTOMER_REF = r"(?:[为给帮替][您你]们?|[您你]们?的)"
 
 #: 时间词与动作之间允许出现的承诺连接词（如「明天给您退款」）。
 #: 流程说明（安排/协助/处理 + 专员、申请、进度、流程、事宜等）不放行；
@@ -123,9 +126,20 @@ _CUSTOMER_REF = r"(?:为您|给您们?|给你|帮您|帮你|您的|你的)"
 #: 仍视为承诺；不带客户的「本周内处理退款」「周末处理退款」保持合规。
 _PROMISE_GAP_TOKEN = (
     r"(?:我们|我会|会|将|就|可以|可|一定|肯定|保证|承诺|"
-    rf"{_CUSTOMER_REF}(?:安排|处理)|"
+    rf"{_CUSTOMER_REF}(?:加急)?(?:安排|处理)|"
     rf"(?:安排|处理){_CUSTOMER_REF}|"
-    r"给您们?|给你|为您|为你|帮您|帮你|您的|你的|完成|发起|进行|办理)"
+    rf"{_CUSTOMER_REF}|"
+    r"完成|发起|进行|办理|加急)"
+)
+
+#: 句尾客户指代（「安排退款给您」「退款到您的账户」）：仅在动作后紧跟
+#: 客户指代时，才放行动作前的「安排／处理」。
+_TRAILING_GAP_TOKEN = (
+    r"(?:我们|我会|会|将|就|可以|可|一定|肯定|保证|承诺|"
+    rf"{_CUSTOMER_REF}(?:加急)?(?:安排|处理)|"
+    rf"(?:安排|处理){_CUSTOMER_REF}|"
+    rf"{_CUSTOMER_REF}|"
+    r"安排|处理|完成|发起|进行|办理|加急)"
 )
 
 _ANY_DEADLINE_RE = re.compile(
@@ -134,6 +148,11 @@ _ANY_DEADLINE_RE = re.compile(
 _REPLY_DEADLINE_RE = re.compile(
     rf"(?:在)?(?P<deadline>{_DEADLINE_WORD}|{_DURATION}|{_RELATIVE_PERIOD})"
     rf"\s*(?:{_PROMISE_GAP_TOKEN}\s*){{0,5}}(?P<action>{_REFUND_ACTION})"
+)
+_REPLY_TRAILING_CUSTOMER_RE = re.compile(
+    rf"(?:在)?(?P<deadline>{_DEADLINE_WORD}|{_DURATION}|{_RELATIVE_PERIOD})"
+    rf"\s*(?:{_TRAILING_GAP_TOKEN}\s*){{0,5}}(?P<action>{_REFUND_ACTION})"
+    rf"\s*(?:到|至|入)?\s*(?P<customer>{_CUSTOMER_REF})"
 )
 _REPLY_GUARANTEE_RE = re.compile(
     r"(?:一定|肯定|保证|承诺)\s*"
@@ -300,11 +319,20 @@ def _analysis_sentence(
             missing.append(MISSING_REFUND_AMOUNT_BASIS)
             refund_needed = True
 
-    deadline_matches = [
-        deadline_match
-        for deadline_match in _REPLY_DEADLINE_RE.finditer(content)
-        if not _is_periodic_match(content, deadline_match)
-    ]
+    deadline_matches = []
+    seen_spans: set[tuple[int, int]] = set()
+    for deadline_match in (
+        *_REPLY_DEADLINE_RE.finditer(content),
+        *_REPLY_TRAILING_CUSTOMER_RE.finditer(content),
+    ):
+        if _is_periodic_match(content, deadline_match):
+            continue
+        span = deadline_match.span()
+        if span in seen_spans:
+            continue
+        seen_spans.add(span)
+        deadline_matches.append(deadline_match)
+    deadline_matches.sort(key=lambda item: item.start())
     if deadline_matches:
         for deadline_match in deadline_matches:
             token = _normalize_deadline_digits(
@@ -358,6 +386,11 @@ def _analysis_sentence(
     if not receipt_present:
         for refunded_match in _REFUNDED_RE.finditer(content):
             matched = refunded_match.group(0)
+            # 「退款成功后我们会通知您」「退款后…」是时间/条件从句，
+            # 属流程说明，不当作已退款宣称。
+            tail = content[refunded_match.end() :]
+            if re.match(r"(?:之?后|以后|时)", tail):
+                continue
             if matched in refunded_seen:
                 continue
             refunded_seen.add(matched)
