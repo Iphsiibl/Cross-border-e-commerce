@@ -58,7 +58,7 @@ def _money_display(value: Decimal | None) -> str | None:
 
 @dataclass(frozen=True)
 class MarginEstimate:
-    """FR-010 利润测算结果；缺失项保留为 None 并说明，不补零或编造。"""
+    """FR-010 测算结果。仓储费缺省按 Q-179 明示零值假设，必需费用缺失留空。"""
 
     status: MarginStatus
     site: str
@@ -89,6 +89,7 @@ class MarginEstimate:
     fee_effective_to: str | None = None
     weight: Decimal | None = None
     dimensions: str | None = None
+    fee_table_source: str | None = None
 
     @property
     def complete(self) -> bool:

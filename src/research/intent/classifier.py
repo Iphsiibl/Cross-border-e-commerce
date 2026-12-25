@@ -74,7 +74,7 @@ def _extract_json(raw: object) -> Mapping[str, object] | None:
         text = fenced.group(1).strip()
     try:
         parsed = json.loads(text)
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, RecursionError):
         return None
     if not isinstance(parsed, Mapping):
         return None
@@ -155,11 +155,14 @@ def classify_intent(
     else:
         return _fallback(raw_text, default_site, "invalid_field")
 
-    return IntentResult(
-        intent=intent,
-        keyword=keyword,
-        marketplace=marketplace,
-        additional_params=params,
-        degraded=False,
-        degradation_reason=None,
-    )
+    try:
+        return IntentResult(
+            intent=intent,
+            keyword=keyword,
+            marketplace=marketplace,
+            additional_params=params,
+            degraded=False,
+            degradation_reason=None,
+        )
+    except RecursionError:
+        return _fallback(raw_text, default_site, "invalid_field")

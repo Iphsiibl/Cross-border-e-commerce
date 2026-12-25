@@ -8,6 +8,24 @@ from research.score import score_profit
 from margin_support import base_request
 
 
+def test_q179_missing_storage_is_an_explicit_estimate_only_when_omitted():
+    for example in (True, False):
+        result = estimate_margin(**base_request(example=example))
+        assert result.storage_fee == Decimal("0")
+        assert any("仓储费" in note and "假设" in note and "0" in note
+                   for note in result.annotations)
+    actual = estimate_margin(**base_request(storage_fee="0"))
+    assert not any("仓储费" in note for note in actual.annotations)
+
+
+def test_q180_fee_table_source_is_traceable_even_in_partial_estimates():
+    for shipping in (None, "0"):
+        request = base_request(shipping_fee=shipping)
+        result = estimate_margin(**request)
+        assert result.fee_table_source == request["fee_table"].source
+        assert result.fee_table_version == request["fee_table"].version
+
+
 def test_acc005_example_profit_breakdown_matches_rates():
     result = estimate_margin(**base_request(example=True))
 

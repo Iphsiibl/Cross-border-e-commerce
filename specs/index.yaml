@@ -129,7 +129,7 @@ tasks:
       完成标准：全部关联 ACC 通过。默认站点、币种等配置可见，非法站点、TTL 和利润率均按规格处理，敏感值不回显。
   T-202:
     title: 识别意图并处理通用问答
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 合并提交 3ebab36，独立复核通过，待用户验收。
       python -m pytest -q tests/research/intent，96 项通过；python -m pytest -q，2307 项通过（0 failed）。
@@ -137,7 +137,7 @@ tasks:
     accepts: [ACC-001, ACC-022, ACC-101, ACC-009, ACC-126]
     depends_on: [T-201]
     write_scope: [src/research/intent, tests/research/intent]
-    questions: [Q-003, Q-008]
+    questions: [Q-003, Q-008, Q-147, Q-148, Q-149, Q-150, Q-151, Q-152, Q-153]
     tests:
       - tests/research/intent/test_acc001_intent_classification.py
       - tests/research/intent/test_acc009_general_answer.py
@@ -150,7 +150,7 @@ tasks:
       完成标准：全部关联 ACC 通过。三类意图正确分流，缺关键词、解析超时及问答不可用均有明确处理，问答不执行工具。
   T-203:
     title: 计算市场概览与趋势
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 合并提交 8537e78，独立复核通过，待用户验收。
       python -m pytest -q tests/research/market，147 项通过；python -m pytest -q，2307 项通过（0 failed）。
@@ -158,7 +158,7 @@ tasks:
     accepts: [ACC-003, ACC-020, ACC-106, ACC-004, ACC-107, ACC-108]
     depends_on: [T-201]
     write_scope: [src/research/market, tests/research/market]
-    questions: [Q-016, Q-017, Q-041]
+    questions: [Q-016, Q-017, Q-041, Q-154, Q-155, Q-156, Q-157, Q-158, Q-159, Q-160, Q-161, Q-162, Q-163, Q-164, Q-165]
     tests:
       - tests/research/market/test_acc003_market_overview.py
       - tests/research/market/test_acc004_trend_sample.py
@@ -173,7 +173,7 @@ tasks:
       完成标准：全部关联 ACC 通过。离线复算市场指标和趋势临界值，断源时返回低置信说明，不误判为趋势下行。
   T-204:
     title: 分析类目竞品与评论
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 合并提交 8b49475，独立复核通过，待用户验收。
       python -m pytest -q tests/research/competition，95 项通过；python -m pytest -q，2307 项通过（0 failed）。
@@ -181,7 +181,7 @@ tasks:
     accepts: [ACC-109, ACC-110, ACC-111, ACC-112, ACC-113, ACC-114]
     depends_on: [T-201]
     write_scope: [src/research/competition, tests/research/competition]
-    questions: [Q-006, Q-016, Q-041]
+    questions: [Q-006, Q-016, Q-041, Q-166, Q-167, Q-168, Q-169, Q-170, Q-171]
     tests:
       - tests/research/competition/test_acc109_category_tree.py
       - tests/research/competition/test_acc110_category_estimates.py
@@ -203,7 +203,7 @@ tasks:
     accepts: [ACC-115, ACC-116, ACC-117, ACC-120, ACC-121]
     depends_on: [T-201]
     write_scope: [src/research/sourcing, tests/research/sourcing]
-    questions: [Q-006, Q-016, Q-021]
+    questions: [Q-006, Q-016, Q-021, Q-190, Q-191, Q-192, Q-193, Q-194, Q-195, Q-196, Q-197, Q-198, Q-199]
     tests:
       - tests/research/sourcing/test_acc115_keywords.py
       - tests/research/sourcing/test_acc116_competition_levels.py
@@ -218,7 +218,7 @@ tasks:
       完成标准：全部关联 ACC 通过。核对词长分档、建议词降级以及同口径报价排序，缺换汇依据不混排。
   T-206:
     title: 测算选品利润
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 合并提交 eb5df6c，独立复核通过，待用户验收。
       python -m pytest -q tests/research/margin，72 项通过；python -m pytest -q，2640 项通过（0 failed）。
@@ -226,7 +226,7 @@ tasks:
     accepts: [ACC-005, ACC-118, ACC-119]
     depends_on: [T-101, T-201]
     write_scope: [src/research/margin, tests/research/margin]
-    questions: [Q-018, Q-020]
+    questions: [Q-018, Q-020, Q-178, Q-179, Q-180, Q-181]
     tests:
       - tests/research/margin/test_acc005_example_margin.py
       - tests/research/margin/test_acc118_min_commission_missing_tier.py
@@ -432,7 +432,7 @@ tasks:
       完成标准：全部关联 ACC 通过。用受控模拟动作核对审批与追加账本，跳步拒绝、并发批准仅一次生效、策略版本缺失不写单，按键可追溯。
   T-308:
     title: 创建待批采购单
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 合并提交 40ad9ed，独立复核通过，待用户验收。
       python -m pytest -q tests/supply/orders，77 项通过；python -m pytest -q，2307 项通过（0 failed）。
@@ -440,7 +440,7 @@ tasks:
     accepts: [ACC-014, ACC-213, ACC-212]
     depends_on: [T-305, T-307]
     write_scope: [src/supply/orders, tests/supply/orders]
-    questions: [Q-007, Q-014, Q-022, Q-023, Q-028, Q-031, Q-037, Q-039, Q-053, Q-073, Q-074, Q-080, Q-081]
+    questions: [Q-007, Q-014, Q-022, Q-023, Q-028, Q-031, Q-037, Q-039, Q-053, Q-073, Q-074, Q-080, Q-081, Q-172, Q-173, Q-174, Q-175, Q-176, Q-177]
     tests:
       - tests/supply/orders/test_acc014_create_po.py
       - tests/supply/orders/test_acc212_auto_still_pending.py
@@ -456,9 +456,10 @@ tasks:
     accepts: [ACC-015, ACC-025, ACC-214, ACC-215, ACC-216]
     depends_on: [T-308]
     write_scope: [src/supply/erp, tests/supply/erp]
-    questions: [Q-005, Q-014, Q-022, Q-026, Q-027, Q-028, Q-053, Q-073, Q-074, Q-080, Q-081]
+    questions: [Q-005, Q-014, Q-022, Q-026, Q-027, Q-028, Q-053, Q-073, Q-074, Q-080, Q-081, Q-172, Q-173, Q-174, Q-175, Q-176, Q-177]
     verify: |-
       python -m pytest -q tests/supply/erp
+      按 Q-174、177 经已绑定守卫的采购服务验证取消后禁止执行、在途不释放、重复绑定拒绝。
       按 ADR-0004 验证同键仅一条成功 erp_write，四条重复调用记录，拒绝和回执不明均不标已执行。
       完成标准：全部关联 ACC 通过。端到端验证单审、多审、驳回及修改重审。五次并发复用唯一回执，ERP 拒绝保留原因与审批记录，核对全程账本。
   T-310:
@@ -564,7 +565,7 @@ tasks:
       完成标准：全部关联 ACC 通过。RMA 五阶段可关联订单和质检，退款与库存回补分离，售后四项指标各附来源，缺资金来源时金额为空。
   T-503:
     title: 判断退货率与样本可信度
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 合并提交 2cf2706，独立复核通过，待用户验收。观察截点表述按实现修正为调用方解析时区、模块无站点时区字段（仅注释与说明）。
       python -m pytest -q tests/service/rates，68 项通过；python -m pytest -q，2640 项通过（0 failed）。
@@ -572,7 +573,7 @@ tasks:
     accepts: [ACC-037, ACC-504, ACC-505]
     depends_on: [T-502]
     write_scope: [src/service/rates, tests/service/rates]
-    questions: [Q-003, Q-032]
+    questions: [Q-003, Q-032, Q-182, Q-183, Q-184, Q-185, Q-186, Q-187, Q-188, Q-189]
     tests:
       - tests/service/rates/test_acc037_return_rate_samples.py
       - tests/service/rates/test_acc504_low_confidence.py
@@ -607,7 +608,7 @@ tasks:
       完成标准：全部关联 ACC 通过。本机 HTTP 验证角色、版本及适用性过滤，精确和语义检索均命中。两个查询占满时第三个排队超过五秒返回 429 和 Retry-After，未执行查询。
   T-505:
     title: 验证引用与答复依据
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 本地交验。caeb7bc 首组 61 项见红 42 项，追加 18 项见红 8 项。c4fbeb6 修复，18b033c 合入本地 main。
       python -m pytest -q tests/service/evidence 在两处均通过 679 项。ACC-512 来源与章节、513 分项支持、514 缺项转人工、515 金额期限与回执、516 质量改写与缺状态均通过。含第六轮 35 条、并发只读、隔离及泄露检查。
@@ -617,7 +618,7 @@ tasks:
     accepts: [ACC-512, ACC-513, ACC-514, ACC-515, ACC-516]
     depends_on: [T-501, T-504]
     write_scope: [src/service/evidence, tests/service/evidence]
-    questions: [Q-034]
+    questions: [Q-034, Q-200, Q-201, Q-202, Q-203, Q-204, Q-205, Q-206, Q-207]
     tests:
       - tests/service/evidence/test_acc512_citation_presence.py
       - tests/service/evidence/test_acc513_claim_support.py

@@ -123,10 +123,14 @@ class EstimatedSales:
 
     value: int | None
     period: str | None
-    unit: str = SALES_UNIT_MONTHLY_PIECES
+    unit: str | None = SALES_UNIT_MONTHLY_PIECES
     label: str = SALES_ESTIMATE_LABEL
     method: str | None = None
     note: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.period != "month":
+            object.__setattr__(self, "unit", None)
 
     @property
     def is_monthly(self) -> bool:

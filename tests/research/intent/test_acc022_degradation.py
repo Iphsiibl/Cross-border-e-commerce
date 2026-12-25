@@ -14,6 +14,16 @@ from intent_support import RecordingLLM, json_text
 RAW_INPUT = "分析宠物饮水机"
 
 
+def test_q153_recursive_or_excessively_nested_response_degrades():
+    cycle = {}
+    cycle["loop"] = cycle
+    for payload in ("[" * 2000 + "]" * 2000, {"intent": "profit", "additional_params": cycle}):
+        result = classify_intent(RAW_INPUT, llm=lambda _: payload)
+        assert result.intent is Intent.QNA and result.degraded
+        assert result.keyword == RAW_INPUT
+        assert not result.additional_params
+
+
 def test_acc022_llm_timeout_exception_degrades_to_qna():
     def llm(prompt: str) -> str:
         raise TimeoutError("模型调用超时 INTERNAL_STACK_MARKER")

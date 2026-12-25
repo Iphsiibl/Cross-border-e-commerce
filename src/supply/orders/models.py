@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -182,8 +183,17 @@ def clean_text(value: object, label: str, *, max_length: int) -> str:
     return cleaned
 
 
+_SENSITIVE_STOP_DETAIL = re.compile(
+    r"@|(?:\d[\s()+-]*){10}|密码|密钥|令牌|手机号|电话|邮箱|收货地址|"
+    r"authorization|bearer\s|api[_ -]?key|token|password|secret|cookie",
+    re.IGNORECASE,
+)
+
+
 def sanitize_stop_message(message: object) -> str:
-    """对停止提示做安全检查：可读、无控制字符且长度受限（ADR-0004）。"""
+    """先检查完整原文，避免截断后留下部分敏感信息。原因码单独保留。"""
+    if isinstance(message, str) and _SENSITIVE_STOP_DETAIL.search(message):
+        return "补货已停止，提示含敏感信息（已脱敏），请按停止原因复核"
     return clean_text(message, "停止结果可读提示 message", max_length=MAX_STOP_MESSAGE_LENGTH)
 
 

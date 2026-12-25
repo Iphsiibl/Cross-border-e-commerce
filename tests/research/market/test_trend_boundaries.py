@@ -21,6 +21,16 @@ from research.market import InvalidMarketInput, analyze_trend
 from research.score import TrendPoint, TrendSeries
 
 
+def test_q156_nonconsecutive_points_cannot_form_two_comparable_years():
+    points = trend_sample_24().points
+    series = TrendSeries(points=(TrendPoint("2023-11", 40), *points[1:]))
+    result = analyze_trend(KEYWORD, SITE, series)
+    assert len(result.trend_data) == 24
+    assert result.yoy_growth is None
+    assert result.confidence == "Medium"
+    assert any("不连续" in note for note in result.notes)
+
+
 def test_time_range_filters_points_and_uses_latest_24_for_yoy():
     series = trend_36()
 

@@ -297,7 +297,12 @@ def analyze_trend(
 
     notes: list[str] = []
     yoy_growth: Decimal | None
-    if count >= _YOY_MONTHS:
+    # 已按月份升序去重，首尾跨度可判定最近两年是否缺月。
+    consecutive = (
+        count >= _YOY_MONTHS
+        and collected[-1][0] - collected[-_YOY_MONTHS][0] == _YOY_MONTHS - 1
+    )
+    if consecutive:
         latest = collected[-_YOY_MONTHS:]
         previous_mean = sum(
             (Fraction(value) for _, _, value in latest[:_HALF_MONTHS]),
@@ -314,6 +319,9 @@ def analyze_trend(
         else:
             yoy_growth = None
             notes.append("最近 24 个月的前 12 个月均值为零，无法计算同比增速")
+    elif count >= _YOY_MONTHS:
+        yoy_growth = None
+        notes.append("最近 24 个观测月份不连续，不计算同比增速")
     else:
         yoy_growth = None
         notes.append("序列不足 24 个月，不计算同比增速")
@@ -326,9 +334,7 @@ def analyze_trend(
         for rank, (_, month, value) in enumerate(ordered_peaks, start=1)
     )
 
-    confidence = (
-        Confidence.HIGH if count >= _YOY_MONTHS else Confidence.MEDIUM
-    )
+    confidence = Confidence.HIGH if consecutive else Confidence.MEDIUM
     first_mean_decimal = _decimal(first_mean)
     second_mean_decimal = _decimal(second_mean)
     ratio_decimal = _decimal(ratio)

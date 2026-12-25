@@ -248,8 +248,11 @@ def estimate_margin(
         )
     if Fraction(rate) == Fraction(15, 100):
         annotations.append(COMMISSION_ESTIMATE_NOTE)
+    if storage_fee is None:
+        annotations.append("仓储费未提供，假设为 0，仅供测算")
 
     fee_table_version = fee_table.version if fee_table is not None else None
+    fee_table_source = fee_table.source if fee_table is not None else None
     tariff = (
         None
         if parsed_tax is None
@@ -283,6 +286,7 @@ def estimate_margin(
             category=parsed_category,
             effective_on=parsed_effective_on,
             fee_table_version=fee_table_version,
+            fee_table_source=fee_table_source,
             fee_effective_from=(
                 None if fee_entry is None else fee_entry.effective_from
             ),
@@ -336,6 +340,7 @@ def estimate_margin(
         category=parsed_category,
         effective_on=parsed_effective_on,
         fee_table_version=fee_table_version,
+        fee_table_source=fee_table_source,
         fee_effective_from=fee_entry.effective_from,
         fee_effective_to=fee_entry.effective_to,
         weight=parsed_weight,

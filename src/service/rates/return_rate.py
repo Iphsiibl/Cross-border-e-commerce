@@ -165,7 +165,13 @@ def calculate_return_rate(request: ReturnRateRequest) -> ReturnRateResult:
             f"标低置信，{QUALITY_ISSUE_BLOCK_NOTE}"
         )
 
-    low_confidence = sample_short or mature is not True
+    excess_returns = returned > fulfilled
+    if excess_returns:
+        notes.append(
+            "退货件数超过履约件数，保留原始比值，请人工复核数量与口径，"
+            f"标低置信，{QUALITY_ISSUE_BLOCK_NOTE}"
+        )
+    low_confidence = sample_short or mature is not True or excess_returns
     return ReturnRateResult(
         sku=request.sku,
         style=request.style,

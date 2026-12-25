@@ -28,6 +28,17 @@ from rates_support import (
 )
 
 
+def test_q189_excess_returns_keep_ratio_and_require_reconciliation():
+    result = calculate_return_rate(jia_request(returned_qty=120, fulfilled_qty=100))
+    assert result.return_rate_display == "120.00%"
+    assert result.low_confidence and result.confidence == LOW_CONFIDENCE
+    assert any("超过" in note and "人工复核" in note for note in result.notes)
+    assert result.quality_judgment is None
+    equal = calculate_return_rate(jia_request(returned_qty=100, fulfilled_qty=100))
+    assert equal.return_rate_display == "100.00%"
+    assert not equal.low_confidence
+
+
 def test_acc504_fulfilled_29_is_low_confidence():
     """履约 29 件（不足 30）即使退货期已满，也输出 confidence=低置信。"""
     result = calculate_return_rate(

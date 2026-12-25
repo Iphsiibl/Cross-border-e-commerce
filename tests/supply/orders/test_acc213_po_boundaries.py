@@ -1228,6 +1228,28 @@ def test_adr0004_stopped_run_blocks_po_creation_without_writes():
     assert service.erp_writes == 0
 
 
+@pytest.mark.parametrize("detail", [
+    "buyer@example.invalid", "Authorization: Bearer sample-only",
+    "api_key=sample-only", "电话 13800000000", "密码：sample-only",
+])
+def test_q176_stop_audit_does_not_store_sensitive_details(detail):
+    service, _ = make_service()
+    stop = StopResult(
+        status=StopStatus.STOPPED,
+        stop_reason=StopReason.INVALID_CARTON,
+        message=f"箱规为 0，{detail}，请复核",
+        other_reasons=(), issues=(), suggested_qty=240,
+    )
+    audit = service.record_replenishment_stop("RUN-SAFE", stop)
+    assert "已脱敏" in audit.message
+    assert detail.split()[-1] not in audit.message
+    assert "sample-only" not in audit.message
+    assert service.get_stop_audit("RUN-SAFE") == audit
+    assert service.record_replenishment_stop("RUN-SAFE", stop) == audit
+    assert audit.stop_reason == StopReason.INVALID_CARTON.value
+    assert service.erp_writes == 0
+
+
 def test_adr0004_stop_message_is_sanitized_and_bounded():
     service, control = make_service()
     noisy = StopResult(

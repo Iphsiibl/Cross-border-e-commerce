@@ -194,6 +194,19 @@ def test_acc112_q137_non_whitelist_periods_not_treated_as_monthly(tmp_path, peri
     assert payload["is_monthly"] is False
 
 
+@pytest.mark.parametrize("period", [None, "week", "year", ""])
+def test_q170_non_monthly_sales_have_no_monthly_unit(tmp_path, period):
+    product = product_record(asin="B0NON00001", period=period, bsr=120)
+    path = write_json(tmp_path, "unit.json", competitor_payload(
+        [product], keywords={"非月周期": ["B0NON00001"]},
+    ))
+    result = analyze_competitors(keyword="非月周期", data_path=path)
+    sales = result.competitors[0].estimated_sales
+    assert sales.unit is None
+    assert sales.to_dict()["unit"] is None
+    assert sales.monthly_sales is None
+
+
 def test_acc112_unknown_period_is_not_treated_as_monthly_sales(tmp_path):
     products = [
         product_record(asin="B0UNK00001", period=None),
