@@ -2,8 +2,10 @@
 
 依据：FR-076 rules、Q-032（D-003）：履约不足 30 件或适用退货期未满则标
 低置信；门槛按「不足 30 件」即 29 件低置信、30 件不因样本量低置信。
-观察期口径与 T-401/Q-058 一致：观察截点须覆盖履约窗口结束日加适用退货期，
-即 `(observation_cutoff - fulfillment_window.end).days >= return_period_days`。
+观察期边界：模块按调用方传入的观察截点（业务日期）判定，观察截点须覆盖履约
+窗口结束日加适用退货期，即
+`(observation_cutoff - fulfillment_window.end).days >= return_period_days`；
+模块不含站点时区字段，不执行 Q-058「时区不明不得判成熟」，时区由调用方解析。
 低样本时不得把短期波动判为质量问题（RET-002）。
 """
 
