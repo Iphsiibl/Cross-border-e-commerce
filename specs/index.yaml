@@ -270,12 +270,11 @@ tasks:
       完成标准：全部关联 ACC 通过。按 selection_score_v1.0 从原始指标得到 73.5、B、go，核对各分段端点、样本下限和并发一致性，六组边界等级和动作逐一匹配，缺维度或越界不出有效总分。
   T-208:
     title: 路由单工具查询
-    status: IN_PROGRESS
+    status: IN_REVIEW
     evidence: |-
-      2026-12-25 两轮独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 31dd17c，含 29d5320 实现与 708101a 修复）；未推送远端、未标 DONE。
-      python -m pytest -q tests/research/tools，49 项通过。合并后 python -m pytest -q tests/research 1006 项通过，python -m pytest -q 全仓 3453 项通过。
+      2026-12-25 Q-208 返工 fa91dfa。14 个路径负例修复前失败，六种路径键均拒绝并降级，可信注入保留来源。工具专项 64 项通过。
+      python -m pytest -q tests/research 1031 项通过。python -m pytest -q 全仓 3538 项通过。
       ACC-008 九类单工具意图分别只调用目标工具并返回结构化结果而非自然语言文本；ACC-102 工具抛异常与不在映射内的意图均降级为通用问答并标明原因、保留原始输入；补充边界与并发幂等用例。
-      遗留：路由透传 additional_params 离线路径键的口径未收敛，见 open-questions-02.md Q-208。
     accepts: [ACC-008, ACC-102]
     depends_on: [T-202, T-203, T-204, T-205, T-206, T-207]
     write_scope: [src/research/tools, tests/research/tools]
@@ -285,17 +284,17 @@ tasks:
       - tests/research/tools/test_acc102_degradation.py
       - tests/research/tools/test_routing_boundaries.py
       - tests/research/tools/test_routing_concurrency.py
+      - tests/research/tools/test_sample_paths.py
     verify: |-
       python -m pytest -q tests/research/tools
       完成标准：全部关联 ACC 通过。九类工具意图分别只调用目标工具，失败及未知映射回退问答并标明原因。
   T-209:
     title: 编排九阶段调研并生成报告
-    status: IN_PROGRESS
+    status: IN_REVIEW
     evidence: |-
-      2026-12-25 独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 667cf42，含 d9f7bf0 实现）；未推送远端、未标 DONE。
-      python -m pytest -q tests/research/pipeline，43 项通过。合并后 python -m pytest -q tests/research 1006 项通过，python -m pytest -q 全仓 3453 项通过。
+      2026-12-25 Q-209～211 返工 a3a4081。9 个语言用例先失败。真实路由支持显式语言和中英文识别，管线默认中文。十章报告保留证据原文，超时或空输出降级，JSON 保留九阶段及待审数。管线专项 53 项通过。
+      python -m pytest -q tests/research 1031 项通过。python -m pytest -q 全仓 3538 项通过。
       ACC-002 九阶段依次完成并生成含执行摘要与下一步建议的 Markdown 报告；ACC-007 十个章节标题、结论行四列与趋势章节只描述样本序列；ACC-021 类目穿透工具抛异常后其余八个阶段继续且该阶段标失败；ACC-103、ACC-104 趋势下行与利润率 24.99% 时提前终止并输出建议、后续阶段跳过；ACC-105 复用 ASIN 列表且缺售价成本时输出补充请求；ACC-124、ACC-125 报告生成失败降级为 JSON 汇总且终止结果报告标跳过与建议；ACC-138 复现 selection_score_v1.0、73.5、B、go 及趋势源不可用回退。
-      遗留：报告语言固定中文与 FR-013 的偏差、在线 LLM 接入与准入口径未收敛，见 open-questions-02.md Q-209、Q-210、Q-211。
     accepts: [ACC-002, ACC-021, ACC-103, ACC-104, ACC-105, ACC-007, ACC-124, ACC-125, ACC-138]
     depends_on: [T-203, T-204, T-205, T-206, T-207]
     write_scope: [src/research/pipeline, tests/research/pipeline]
@@ -310,6 +309,7 @@ tasks:
       - tests/research/pipeline/test_acc138_score_integration.py
       - tests/research/pipeline/test_pipeline_boundaries.py
       - tests/research/pipeline/test_pipeline_concurrency.py
+      - tests/research/pipeline/test_report_language.py
     verify: |-
       python -m pytest -q tests/research/pipeline
       完成标准：全部关联 ACC 通过。按 selection_score_v1.0 跑完九阶段并复现 73.5、B、go，复用 ASIN，核对提前终止、单工具失败与报告降级。
@@ -489,12 +489,11 @@ tasks:
       完成标准：全部关联 ACC 通过。4800 元建议转单后仍待采购经理批准，未批 ERP 写入为零。五次并发仅一个 PO，供应商不一致且未复核时拒绝。
   T-309:
     title: 执行获批采购并核对模拟回执
-    status: IN_PROGRESS
+    status: IN_REVIEW
     evidence: |-
-      2026-12-25 独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 8498ee0，含 b59c799 实现、63a54c6 返工与 3840621 缺口补齐）；未推送远端、未标 DONE。
-      python -m pytest -q tests/supply/erp，57 项通过。合并后 python -m pytest -q tests/supply 777 项通过，python -m pytest -q 全仓 3510 项通过。
+      2026-12-25 Q-212、213 返工 81bcc76 红测 13 失败、3 通过，28c1e9a 统一订单与当前审批。按 Q-026、053、174、177 和 ADR-0004 获授权兼容修改 T-308 订单服务与快照。两入口拒绝旧审批和终态重写，跨档仅驳回当前链，在途不释放。ERP 专项 60 项通过。
+      python -m pytest -q tests/supply 780 项通过。python -m pytest -q 全仓 3538 项通过。
       ACC-015 已批 PO 以键 K1 写模拟 ERP 返回 PO-2026-0001、status=confirmed，重复调用回执一致且 ERP 中该键 PO 数为 1；ACC-025 同键五次并发仅一次模拟写入、唯一回执、账本 1 条执行与 4 条重复调用；ACC-214 供应商不在 ERP 主数据回执 rejected 且 PO 记 failed 并保留审批单与拒绝回执、数量 0 拒写、PENDING 状态拒写且 ERP 无记录；ACC-215 单审批准后 confirmed、驳回后 rejected 且 ERP 无记录、ERP 拒绝记 failed 并保留审批单与拒绝回执；ACC-216 多审逐级批准后进入写入、驳回后不再进入后续节点、修改数量回到 pending_approval 需重新审批、发起人自审被拒并抛异常。
-      遗留：守卫按当前生效审批判定、旧审批 key 解析到更新后快照与 failed 终态拦截需授权修改 T-308，修改后驳回同步的副作用待确认，见 open-questions-02.md Q-212、Q-213；待确认问题不挂本任务 questions 字段。
     accepts: [ACC-015, ACC-025, ACC-214, ACC-215, ACC-216]
     depends_on: [T-308]
     write_scope: [src/supply/erp, tests/supply/erp]
