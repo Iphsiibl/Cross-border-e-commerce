@@ -59,7 +59,7 @@ _ELIGIBILITY_TRIGGER_RE = re.compile(
     r"(?<![不未无非])(?:可以|可|允许|有权|能|支持)"
 )
 _ELIGIBILITY_CONTEXT_RE = re.compile(r"[^，。；;,.!?！？\n]{0,20}")
-_ELIGIBILITY_VERBS = ("申请", "退款", "退货", "办理", "提出")
+_ELIGIBILITY_VERBS = ("申请", "退款", "退货", "换货", "退换", "办理", "提出")
 _ELIGIBILITY_NEG_TAIL_RE = re.compile(
     r"(?:不|未|无|没|非|无法|不能|不得|不可|并未|尚未|没有|并非|不是|"
     r"不允许|不准)(?:太|很|能|可|会|得|再)?$"
@@ -75,12 +75,35 @@ def _eligibility_windows(text: str) -> tuple[str, ...]:
         if _ELIGIBILITY_NEG_TAIL_RE.search(prefix):
             continue
         tail = text[trigger.end() :]
+        subject = re.search(rf"({_OBJECT})(?:也|均|都)?$", prefix)
+        if subject and tail.lstrip().startswith(("申请", "办理")):
+            windows.append(subject[1])
         context = _ELIGIBILITY_CONTEXT_RE.match(tail)
         window = context.group(0) if context is not None else ""
-        window = re.split(r"但|而非|不支持|不允许|不得|不能", window)[0]
+        window = re.split(
+            rf"但|而非|查询|查看|咨询|了解|{_DENIAL}", window
+        )[0]
         if any(verb in window for verb in _ELIGIBILITY_VERBS):
             windows.append(window)
     return tuple(windows)
+
+
+_DENIAL = r"(?:不(?:再|予|可|能|得|允许|受理|支持|提供|接受|办理)|禁止|拒绝|无法|未开放)"
+_OBJECT = r"(?:退换货?|退货|换货|退款)"
+
+
+def _denied_objects(text: str) -> set[str]:
+    denied: set[str] = set()
+    for match in re.finditer(
+        rf"{_DENIAL}(?:以|再|办理|申请|支持|提供|受理)*({_OBJECT})|"
+        rf"({_OBJECT})(?:申请)?(?:暂时|暂|均|也)?{_DENIAL}", text
+    ):
+        token = match[1] or match[2]
+        if token.startswith("退换"):
+            denied.update(("退货", "换货", "退款"))
+        else:
+            denied.add(token)
+    return denied
 
 
 def _supports_eligibility(text: str) -> bool:
@@ -90,34 +113,31 @@ def _supports_eligibility(text: str) -> bool:
 def _eligibility_objects(
     text: str, *, all_compound_objects: bool = False
 ) -> tuple[str, ...]:
-    """返回文本中可申请的对象（退货 / 退款 / 换货）。
-
-    「退换货／退换」在原文证据侧同时覆盖退货、退款、换货；结论侧
-    「可申请退换货」沿用既有口径，只需原文支持退货与退款即可成立。
-    单独的「换货」只覆盖换货，避免「允许申请退款」被泛化成支持
-    「可申请换货」。
-    """
+    """主张退换须证明退货和换货。政策中的退换还可作为退款申请依据。"""
     objects: list[str] = []
     for window in _eligibility_windows(text):
-        if "退换货" in window or "退换" in window:
-            items = (
-                ("退货", "退款", "换货")
-                if all_compound_objects
-                else ("退货", "退款")
-            )
+        phrase = compact(window)
+        previous_end = None
+        for match in re.finditer(_OBJECT, phrase):
+            if previous_end is not None and not re.fullmatch(
+                r"(?:或是|或者|以及|并且|同时|也|和|与|及|或|、|并|且)+(?:申请|办理)?",
+                phrase[previous_end:match.start()],
+            ):
+                break
+            if re.match(r"(?:需|须|待|另议|流程|进度|是否|政策)", phrase[match.end():]):
+                break
+            previous_end = match.end()
+            token = match[0]
+            if token.startswith("退换"):
+                items = ("退货", "换货", "退款") if all_compound_objects else ("退货", "换货")
+            else:
+                items = (token,)
             for item in items:
                 if item not in objects:
                     objects.append(item)
-        if "退货" in window and "退货" not in objects:
-            objects.append("退货")
-        if "退款" in window and "退款" not in objects:
-            objects.append("退款")
-        if (
-            "换货" in window
-            and "退换" not in window
-            and "换货" not in objects
-        ):
-            objects.append("换货")
+    if all_compound_objects:
+        denied = _denied_objects(compact(text))
+        objects = [item for item in objects if item not in denied]
     return tuple(objects)
 
 
@@ -273,11 +293,8 @@ def _evaluate_claim_support(claim: str, evidence: str) -> "_SupportOutcome":
             evidence_objects = _eligibility_objects(
                 evidence, all_compound_objects=True
             )
-            supported = all(
-                item in evidence_objects for item in claim_objects
-            )
-            labels = tuple(f"可申请{item}" for item in claim_objects)
-            aspects.append((labels, supported))
+            for item in claim_objects:
+                aspects.append(((f"可申请{item}",), item in evidence_objects))
         else:
             aspects.append(
                 (("可申请",), _supports_eligibility(evidence))
