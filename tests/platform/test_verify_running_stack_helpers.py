@@ -9,7 +9,11 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
+
+import verify_running_stack as stack
 
 from verify_running_stack import identity_signature, wait_for_health
 
@@ -85,3 +89,64 @@ def test_identity_signature_tolerates_missing_optional_fields():
     signature = identity_signature(payload)
     assert signature[0] == "a"
     assert None in signature
+
+
+@pytest.mark.parametrize("ready", [False, True])
+def test_main_stops_before_setup_without_health_or_csrf(monkeypatch, ready):
+    paths = []
+
+    def call(self, path, **kwargs):
+        paths.append(path)
+        assert path in ("/api/health", "/")
+        return (200 if ready else 503), "", {}
+
+    monkeypatch.setattr(stack.Client, "call", call)
+    monkeypatch.setattr(stack.time, "sleep", lambda _: None)
+    assert stack.main(["--password", "Synthetic-2026", "--health-attempts", "1"]) == 2
+    assert paths == (["/api/health", "/"] if ready else ["/api/health"])
+
+
+@pytest.mark.parametrize("accept_loser", [False, True])
+def test_main_checks_both_passwords(monkeypatch, accept_loser):
+    paths = []
+    candidates = []
+    logins = []
+    identity = dict(username="e2e-admin", role_label="管理员", source="演示",
+                    workspace={"kind_label": "演示"}, shop={"code": "US-01", "site": "US", "currency": "USD"})
+
+    def call(self, path, *, payload=None, headers=None, **kwargs):
+        paths.append(path)
+        if path == "/api/health" and paths.count(path) == 1:
+            raise ConnectionRefusedError
+        if path == "/api/setup":
+            if payload["workspace_kind"] == "business":
+                return 400, '{"code":"workspace_not_configured"}', {}
+            if payload["username"] == identity["username"] and len(candidates) < 2:
+                candidates.append(payload["password"])
+                if len(candidates) == 1:
+                    return 201, json.dumps(identity), {}
+            return 409, '{"code":"admin_exists","detail":"已存在本地管理员"}', {}
+        if path == "/api/auth/login":
+            if payload["username"] == identity["username"]:
+                logins.append(payload["password"])
+                if payload["password"] in (candidates if accept_loser else candidates[:1]):
+                    self.active = True
+                    return 200, json.dumps(identity), {}
+            return 401, '{"code":"invalid_credentials"}', {}
+        if path == "/api/session":
+            if getattr(self, "active", False):
+                return 200, json.dumps(identity), {}
+            return 401, "{}", {}
+        if path == "/api/auth/logout":
+            self.active = False
+        return 200, "{}", {}
+
+    monkeypatch.setattr(stack.Client, "call", call)
+    monkeypatch.setattr(stack.Client, "cookie", lambda self, name: "test" if
+                        name == "platform_csrftoken" or getattr(self, "active", False) else "")
+    monkeypatch.setattr(stack.time, "sleep", lambda _: None)
+    code = stack.main(["--password", "Synthetic-2026"])
+    assert len(set(candidates)) == 2
+    assert set(candidates) <= set(logins)
+    assert paths[:3] == ["/api/health", "/api/health", "/"]
+    assert code == int(accept_loser)

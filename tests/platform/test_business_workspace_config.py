@@ -13,9 +13,9 @@ BUSINESS-01／US／America/Los_Angeles／USD／「本地录入」，而这些口
 from __future__ import annotations
 
 import pytest
-from django.test import override_settings
+from django.test import Client, override_settings
 
-from platform_helpers import setup_payload
+from platform_helpers import SESSION_COOKIE, login_payload, setup_payload
 
 BUSINESS_ENV = {
     "PLATFORM_BUSINESS_WORKSPACE_CODE": "OPS-01",
@@ -129,3 +129,33 @@ def test_business_workspace_uses_explicit_local_configuration(client):
         workspace = Workspace.objects.get(code="OPS-01")
         assert workspace.kind == "business"
         assert Shop.objects.get(workspace=workspace).code == "OPS-SHOP-01"
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("existing", [False, True])
+def test_business_config_removed(client, existing, caplog):
+    from django.contrib.auth.models import User
+    from django.contrib.sessions.models import Session
+
+    with override_settings(PLATFORM_WORKSPACE_TEMPLATES={"business": BUSINESS_TEMPLATE}):
+        created = client.post("/api/setup", setup_payload(workspace_kind="business"),
+                              content_type="application/json")
+        assert created.status_code == 201
+        assert client.post("/api/auth/login", login_payload(), content_type="application/json").status_code == 200
+    last_login = User.objects.get().last_login
+    fresh = Client(raise_request_exception=False)
+    client.raise_request_exception = False
+    with override_settings(PLATFORM_WORKSPACE_TEMPLATES={"business": None}):
+        if existing:
+            response = client.get("/api/session")
+        else:
+            response = fresh.post("/api/auth/login", login_payload(), content_type="application/json")
+    assert response.status_code == 403
+    assert response.json()["code"] == "workspace_not_configured"
+    assert "配置" in response.json()["detail"]
+    assert set(response.json()) == {"code", "detail"}
+    for value in ("Traceback", "AttributeError", "PLATFORM_", "OPS-01"):
+        assert value not in response.content.decode() + caplog.text
+    assert SESSION_COOKIE not in fresh.cookies
+    assert Session.objects.count() == 1
+    assert User.objects.get().last_login == last_login

@@ -78,7 +78,9 @@ class Client:
 
     def prime(self) -> None:
         """访问一次前端入口，取得 CSRF cookie。"""
-        self.call("/")
+        status, _, _ = self.call("/")
+        if status != 200 or not self.cookie("platform_csrftoken"):
+            raise RuntimeError("前端入口未就绪或缺少 CSRF cookie。")
 
 
 def wait_for_health(client, attempts: int = 30, delay: float = 1.0) -> bool:
@@ -120,7 +122,6 @@ def main(argv: list[str] | None = None) -> int:
 
     result = Result()
     client = Client(args.base_url)
-    client.prime()
     username = args.username
 
     # 冷启动时先等实例就绪，避免把未就绪误判成通过或失败。
@@ -129,6 +130,11 @@ def main(argv: list[str] | None = None) -> int:
         print("未执行任何断言；请先确认服务已启动再复跑。")
         return 2
     print(f"实例已就绪：{args.base_url}")
+    try:
+        client.prime()
+    except (OSError, RuntimeError):
+        print("前端入口不可用或缺少 CSRF cookie，停止验证。")
+        return 2
 
     status, body, _ = client.call("/api/setup/status")
     result.check("查询首次创建入口状态", status == 200, body.strip())
@@ -163,28 +169,21 @@ def main(argv: list[str] | None = None) -> int:
     if not args.skip_setup and not business_ready:
         # ACC-521：两个创建请求同时到达。
         barrier = threading.Barrier(2)
-        codes: list[int] = []
+        outcomes: list[tuple[int, str, str]] = []
         lock = threading.Lock()
-        candidates = [args.username, args.username]
+        candidates = [args.password, args.password + "-Alternate"]
 
-        def worker(name: str) -> None:
+        def worker(password: str) -> None:
             local = Client(args.base_url)
             local.prime()
             barrier.wait(timeout=20)
-            try:
-                code, _, _ = local.call(
-                    "/api/setup",
-                    method="POST",
-                    payload={
-                        "username": name,
-                        "password": args.password,
-                        "workspace_kind": "demo",
-                    },
-                )
-            except urllib.error.HTTPError as exc:
-                code = exc.code
+            code, body, _ = local.call(
+                "/api/setup",
+                method="POST",
+                payload={"username": username, "password": password, "workspace_kind": "demo"},
+            )
             with lock:
-                codes.append(code)
+                outcomes.append((code, json.loads(body).get("code", ""), password))
 
         threads = [
             threading.Thread(target=worker, args=(candidates[0],)),
@@ -194,24 +193,36 @@ def main(argv: list[str] | None = None) -> int:
             thread.start()
         for thread in threads:
             thread.join(timeout=60)
+        codes = sorted(code for code, _, _ in outcomes)
+        valid = codes == [201, 409] and any(
+            code == 409 and error == "admin_exists" for code, error, _ in outcomes
+        )
         result.check(
             "ACC-521 同名并发创建只成功一次",
-            sorted(codes) == [201, 409],
-            f"状态码 {sorted(codes)}",
+            valid,
+            f"状态码 {codes}",
         )
+        if not valid:
+            return 1
 
-        # 胜出的账号：只有它能用原口令登录。
-        winner = ""
-        for name in {args.username}:
-            code, _, _ = client.call(
+        for status, _, password in outcomes:
+            probe = Client(args.base_url)
+            probe.prime()
+            code, body, _ = probe.call(
                 "/api/auth/login",
                 method="POST",
-                payload={"username": name, "password": args.password},
+                payload={"username": username, "password": password},
             )
-            if code == 200:
-                winner = name
-        result.check("ACC-521 同名并发只建出一个可登录账号", bool(winner), winner or "无")
-        username = winner or args.username
+            if status == 201:
+                args.password = password
+                result.check("ACC-521 胜方口令登录成功",
+                             code == 200 and json.loads(body).get("username") == username,
+                             f"状态码 {code}")
+            else:
+                rejected_password = password
+                result.check("ACC-521 败方口令被拒且无会话",
+                             code == 401 and not probe.cookie("platform_sessionid"),
+                             f"状态码 {code}")
 
         # ACC-521：同名重复创建必须明确说明已有本地管理员，且不覆盖原账号。
         same = client.call(
@@ -219,7 +230,7 @@ def main(argv: list[str] | None = None) -> int:
             method="POST",
             payload={
                 "username": username,
-                "password": args.password,
+                "password": rejected_password,
                 "workspace_kind": "demo",
             },
         )
@@ -408,7 +419,7 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     session_cookie = client.cookie("platform_sessionid")
-    result.check("登录后拿到服务端会话 cookie", bool(session_cookie), session_cookie[:12])
+    result.check("登录后拿到服务端会话 cookie", bool(session_cookie))
 
     # ACC-525：请求语言不改变站点、币种与店铺。
     payloads = []

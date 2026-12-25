@@ -20,7 +20,7 @@ from django.db import IntegrityError, OperationalError, transaction
 
 from accounts.models import AccountProfile, SetupState
 from workspaces.models import Shop, Workspace
-from workspaces.services import create_workspace
+from workspaces.services import WorkspaceNotConfigured, create_workspace
 
 WORKSPACE_KINDS = ("demo", "business")
 
@@ -88,7 +88,10 @@ def _validate_username(username: str) -> None:
     else:
         probe = User(username=username)
         try:
-            probe.full_clean(exclude=["password", "last_login", "date_joined"])
+            # 重名由事务内的唯一约束判定，避免抢在管理员闸门前误报输入错误。
+            probe.full_clean(
+                exclude=["password", "last_login", "date_joined"], validate_unique=False
+            )
         except ValidationError as exc:
             errors.extend(exc.messages)
     if errors:
@@ -130,8 +133,6 @@ def create_first_admin(*, username: str, password: str, workspace_kind: str) -> 
     _validate_username(username)
     if not password:
         raise InvalidSetup(["口令不能为空。"])
-    if User.objects.filter(username=username).exists():
-        raise InvalidSetup(["该账号标识已存在。"])
 
     try:
         with transaction.atomic():
@@ -168,13 +169,16 @@ def identity_for(user: User) -> Identity:
         raise AccountNotProvisioned("该账号没有绑定工作区记录。") from exc
     workspace: Workspace = profile.workspace
     shop: Shop = profile.default_shop
+    source = workspace.source_label
+    if not source:
+        raise WorkspaceNotConfigured("工作区配置不完整，请检查本机配置后重试。")
     return Identity(
         username=user.get_username(),
         role=profile.role,
         role_label=profile.role_label,
         workspace=workspace.to_payload(),
         shop=shop.to_payload(),
-        source=workspace.source_label,
+        source=source,
     )
 
 
@@ -184,8 +188,9 @@ def login_with_password(request, *, username: str, password: str) -> Identity:
     user = authenticate(request, username=username, password=password or "")
     if user is None:
         raise InvalidCredentials("账号或口令不正确。")
+    identity = identity_for(user)
     auth_login(request, user)
-    return identity_for(user)
+    return identity
 
 
 def logout_session(request) -> None:

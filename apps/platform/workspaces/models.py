@@ -28,10 +28,10 @@ class Workspace(models.Model):
         return dict(self.Kind.choices).get(self.kind, self.kind)
 
     @property
-    def source_label(self) -> str:
+    def source_label(self) -> str | None:
         """数据来源标签。演示区标「演示」。"""
-        template = settings.PLATFORM_WORKSPACE_TEMPLATES.get(self.kind, {})
-        return template.get("source_label", "本地录入")
+        template = settings.PLATFORM_WORKSPACE_TEMPLATES.get(self.kind)
+        return template.get("source_label") if template else None
 
     def to_payload(self) -> dict:
         return {

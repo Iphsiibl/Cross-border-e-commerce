@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from django.contrib.auth.models import User
@@ -24,6 +25,61 @@ def _admin_count() -> int:
     from accounts.models import AccountProfile
 
     return AccountProfile.objects.filter(role=AccountProfile.Role.ADMIN).count()
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("pause", ["before", "after"])
+def test_same_name_commit_during_validation(monkeypatch, pause):
+    from django.db import connections
+
+    from accounts import services
+    from accounts.models import SetupState
+    from workspaces.models import Shop, Workspace
+
+    paused = threading.Event()
+    resume = threading.Event()
+    validate = services._validate_username
+    loser = "Synthetic-Second-2026"
+
+    def controlled_validate(username):
+        if paused.is_set():
+            return validate(username)
+        if pause == "after":
+            validate(username)
+        paused.set()
+        assert resume.wait(20)
+        if pause == "before":
+            validate(username)
+
+    def create(password):
+        try:
+            return Client().post("/api/setup", setup_payload(password=password),
+                                 content_type="application/json")
+        finally:
+            connections.close_all()
+
+    monkeypatch.setattr(services, "_validate_username", controlled_validate)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        slow = pool.submit(create, loser)
+        try:
+            assert paused.wait(10)
+            assert pool.submit(create, ADMIN_PASSWORD).result(timeout=15).status_code == 201
+            digest = User.objects.get().password
+        finally:
+            resume.set()
+        rejected = slow.result(timeout=15)
+
+    assert rejected.status_code == 409
+    assert rejected.json()["code"] == "admin_exists"
+    assert "已存在本地管理员" in rejected.json()["detail"]
+    assert _admin_count() == 1
+    for model in (User, SetupState, Workspace, Shop):
+        assert model.objects.count() == 1
+    assert User.objects.get(username=ADMIN_USERNAME).password == digest
+    for password, status in [(ADMIN_PASSWORD, 200), (loser, 401)]:
+        response = Client().post("/api/auth/login", login_payload(password=password),
+                                 content_type="application/json")
+        assert response.status_code == status
 
 
 @pytest.mark.django_db
