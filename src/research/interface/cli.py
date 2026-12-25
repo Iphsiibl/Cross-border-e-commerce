@@ -140,7 +140,9 @@ def run_cli(
         line = source.readline()
         if not line:
             break
-        text = line.strip()
+        # 管道输入可能带 UTF-8 BOM（如 PowerShell 默认编码），剥离行首 BOM，
+        # 避免首行命令被当成关键词执行。
+        text = line.strip().lstrip("\ufeff").strip()
         if not text:
             continue
 

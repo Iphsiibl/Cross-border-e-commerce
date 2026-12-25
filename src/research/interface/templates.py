@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from html import escape
+import re
 
 from .samples import SCENARIO_IDS, SCENARIO_LABELS
 from .service import StageView
@@ -23,6 +24,31 @@ from .session import ChatMessage
 
 #: 九阶段在页面上的初始状态（尚未开始）。
 STATUS_PENDING = "未开始"
+
+#: 模板占位符；渲染时一次性切分拼接，动态内容不会被二次替换。
+_PLACEHOLDER_NAMES: tuple[str, ...] = (
+    "__CONFIG_ROWS__",
+    "__SCENARIO_OPTIONS__",
+    "__STAGE_ROWS__",
+    "__MESSAGES__",
+    "__REPORT__",
+    "__CSRF_TOKEN__",
+)
+
+_SPLIT_PATTERN = re.compile(
+    "(" + "|".join(re.escape(name) for name in _PLACEHOLDER_NAMES) + ")"
+)
+
+
+def _render_template(template: str, values: Mapping[str, str]) -> str:
+    """一次性拼接模板：先把模板按占位符切开，再插入动态值。
+
+    动态值（用户消息、报告正文等）插入后不再参与任何替换，因此输入里
+    出现 ``__REPORT__``、``__CSRF_TOKEN__`` 等占位符字面量时按字面显示，
+    不会被二次替换成真实内容。
+    """
+    parts = _SPLIT_PATTERN.split(template)
+    return "".join(values.get(part, part) for part in parts)
 
 _PAGE = """<!DOCTYPE html>
 <html lang="zh-CN">
@@ -158,14 +184,17 @@ def render_page(
     report: str = "",
 ) -> str:
     """渲染首页；所有动态值均已转义。"""
-    page = _PAGE
-    page = page.replace("__CONFIG_ROWS__", _config_rows(config_values))
-    page = page.replace("__SCENARIO_OPTIONS__", _scenario_options(scenario))
-    page = page.replace("__STAGE_ROWS__", _stage_rows(stages))
-    page = page.replace("__MESSAGES__", _message_rows(messages))
-    page = page.replace("__REPORT__", _escape(report))
-    page = page.replace("__CSRF_TOKEN__", _escape(csrf_token))
-    return page
+    return _render_template(
+        _PAGE,
+        {
+            "__CONFIG_ROWS__": _config_rows(config_values),
+            "__SCENARIO_OPTIONS__": _scenario_options(scenario),
+            "__STAGE_ROWS__": _stage_rows(stages),
+            "__MESSAGES__": _message_rows(messages),
+            "__REPORT__": _escape(report),
+            "__CSRF_TOKEN__": _escape(csrf_token),
+        },
+    )
 
 
 def render_not_found() -> str:

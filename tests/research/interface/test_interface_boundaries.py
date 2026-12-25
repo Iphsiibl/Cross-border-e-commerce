@@ -10,10 +10,20 @@
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 
 from interface_support import KEYWORD, WebHarness, run_cli
+
+
+def _user_message_texts(body: str) -> list[str]:
+    """取页面中用户消息的正文（用于精确断言，不依赖其它响应文本）。"""
+    return re.findall(
+        r'<div class="message user"[^>]*>.*?<pre class="message-text">(.*?)</pre>',
+        body,
+        re.S,
+    )
 
 PATH_KEYS = (
     "data_path",
@@ -107,11 +117,48 @@ def test_untrusted_content_is_not_rendered_as_html_or_script(web):
 
 def test_untrusted_keyword_is_escaped_on_the_page(web):
     hostile = "<img src=x onerror=alert(1)>"
+    status, _frames = web.post_research({"keyword": hostile})
+    assert status == 200
+
     status, body, _headers = web.get("/")
 
     assert status == 200
-    assert "<img src=x onerror" not in body
-    assert "&lt;img" in body or hostile not in body
+    assert hostile not in body
+    assert "&lt;img src=x onerror=alert(1)&gt;" in body
+
+
+def test_placeholder_literals_in_user_input_are_not_resubstituted(web):
+    """用户输入里的占位符字面量必须按字面显示，不得被二次替换。"""
+    status, _frames = web.post_research({"keyword": "__CSRF_TOKEN__"})
+    assert status == 200
+    status, body, _headers = web.get("/")
+    assert status == 200
+
+    token = web.csrf_token
+    assert token is not None
+    user_texts = _user_message_texts(body)
+    assert user_texts == ["__CSRF_TOKEN__"]
+    assert token not in user_texts[0]
+
+
+def test_report_placeholder_literal_in_user_input_is_not_resubstituted(web):
+    status, _frames = web.post_research({"keyword": "__REPORT__"})
+    assert status == 200
+    status, body, _headers = web.get("/")
+    assert status == 200
+
+    user_texts = _user_message_texts(body)
+    assert user_texts == ["__REPORT__"]
+    assert "__REPORT__" in body
+
+
+def test_cli_strips_leading_bom_from_input_line():
+    """管道输入带 UTF-8 BOM 时，首行命令仍应被识别为命令。"""
+    result = run_cli("\ufeff/help\n/exit\n")
+
+    assert result.exit_code == 0
+    assert "可用命令" in result.stdout
+    assert "选品调研报告" not in result.stdout
 
 
 def test_write_request_requires_csrf_token_and_same_origin(web):

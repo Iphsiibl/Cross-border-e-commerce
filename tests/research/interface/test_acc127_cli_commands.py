@@ -37,14 +37,15 @@ def test_acc127_exit_ends_session_and_stops_processing():
 
 
 def test_acc127_unknown_command_reports_and_keeps_session_alive():
-    result = run_cli("/foo\n/help\n/exit\n")
+    result = run_cli("/foo\n/tools\n/exit\n")
 
     assert result.exit_code == 0
     assert "未知命令" in result.stdout
     assert "/foo" in result.stdout
-    # 会话继续：未知命令之后仍能收到后续命令的可读响应。
-    assert "可用命令" in result.stdout
-    assert result.stdout.index("未知命令") < result.stdout.index("可用命令")
+    # 会话继续：未知命令之后仍能收到后续命令的专属响应（/tools 的响应文本
+    # 与 /foo 的提示文本不同，若 /foo 结束会话则不会出现）。
+    assert "可用的单工具查询维度" in result.stdout
+    assert result.stdout.index("未知命令") < result.stdout.index("可用的单工具查询维度")
 
 
 def test_acc127_cache_command_is_recognised_and_readable_without_claiming_cache():

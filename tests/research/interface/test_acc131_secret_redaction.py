@@ -63,7 +63,7 @@ def test_acc131_web_page_and_stream_do_not_contain_secret(monkeypatch):
         status, body, _headers = harness.get("/")
         assert status == 200
         assert SECRET not in body
-        assert "已配置" in body
+        assert "<dt>LLM API Key</dt><dd>已配置</dd>" in body
 
         status, frames = harness.post_research({"keyword": KEYWORD})
         assert status == 200
@@ -79,7 +79,9 @@ def test_acc131_unconfigured_key_is_reported_as_not_configured(monkeypatch):
     try:
         status, body, _headers = harness.get("/")
         assert status == 200
-        assert "未配置" in body
+        # 精确定位到 LLM API Key 那一行，不受页面其它「未配置」文本影响。
+        assert "<dt>LLM API Key</dt><dd>未配置</dd>" in body
+        assert "<dt>LLM API Key</dt><dd>已配置</dd>" not in body
         assert SECRET not in body
     finally:
         server.stop()
