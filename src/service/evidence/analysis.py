@@ -260,7 +260,7 @@ _MODIFIER_TOKEN_RE = re.compile(
     r"有效|充分|进一步|成功|了|着|过|地"
 )
 _OBJECT_COMPLEMENT_RE = re.compile(
-    r"^(?:的|记录|通知|说明|信息|消息|回复|结果|证明|答复|告知|凭证|截图|"
+    r"^(?:的|记录|凭据|通知|说明|信息|消息|回复|结果|证明|答复|告知|凭证|截图|"
     r"状态|名单|列表|迹象|表述|字样|材料|文件|邮件|短信|反馈|单据|回执)"
 )
 _CONNECTOR_TAIL_RE = re.compile(
@@ -338,6 +338,8 @@ def negation_governs(prefix: str, after: str = "") -> bool:
     """判断 prefix 中最近的否定成分是否管辖标记（prefix 为标记前分句文本）。"""
     p = compact(prefix)
     a = compact(after)
+    if re.search(r"(?:不能|不可能|不会|不得)不$", p):
+        return False
     negs = find_negations(p)
     if not negs:
         return False
@@ -346,6 +348,10 @@ def negation_governs(prefix: str, after: str = "") -> bool:
     if _CONNECTOR_TAIL_RE.search(gap):
         return False
     obj_complement = bool(_OBJECT_COMPLEMENT_RE.match(a))
+    if neg.text.startswith("不足以") or re.match(
+        r"(?:证据|记录|凭证|材料|信息)(?:能|可以)?(?:表明|证明|显示|说明)|更新为", gap
+    ):
+        return True
     if "的" in gap:
         if not obj_complement:
             if gap.endswith("的") and not a:
@@ -384,21 +390,23 @@ _PARTIAL_STAGE_SUFFIX_RE = re.compile(
 
 #: 引用侧「已退款」完成式表述（不含单独「已到账」）。
 _CITATION_REFUNDED_RE = re.compile(
+    r"退款(?:款项)?已经?(?:于(?:今日|昨日|今天|昨天))?(?:完成打款|入账|到账)|"
+    r"已经?(?:向|至)(?:原)?(?:支付|收款|付款)?账户退回|"
     r"退款(?:已经?|已)?(?:原路)?(?:成功|完成|办结|办妥|结清|处理完毕|到账|入账|退回|退还|返还)|"
     r"(?:已经?|已)(?:为|给|帮|替)?[您你]?们?"
-    r"(?:办理|完成|执行|处理|发起)(?:了)?(?:退款|退钱|退还|退回|返还)|"
-    r"(?:已经?|已)(?:原路)?(?:退回|退还|返还)(?!货)|"
+    r"(?:办理|办结|完成|执行|处理)(?:了)?(?:退款|退钱|退还|退回|返还)|"
+    r"(?:已经?|已)(?:成功|原路)?(?:退回|退还|返还)(?!货)|"
     r"(?:已经?|已)(?:退款|退钱)(?:了)?"
 )
-_ARRIVED_RE = re.compile(r"(?:已经|已)到账")
+_ARRIVED_RE = re.compile(r"已经?(?:于(?:今日|昨日|今天|昨天))?(?:到账|入账)")
 _NON_ARRIVAL_RE = re.compile(r"(?:尚未|还未|还没有|没有|未|不)到账")
 _UNCONDITIONAL_RE = re.compile(
-    r"(?:无条件|一律)(?P<gap>[^，。；;！!？?\n]{0,10}?)"
+    r"(?:无条件|一律|(?:无论|不管|不论)[^，。；！？]{1,15}?(?:都|均))(?P<gap>[^，。；;！!？?\n]{0,10}?)"
     r"(?:退款|退钱|退还|退回|返还|退(?![货款还回换运]))"
 )
 _QUALITY_RE = re.compile(
-    r"(?:一定|肯定|绝对|必然|确定|毫无疑问)(?:就)?"
-    r"(?:是|属于|算|为)[^，。；;！!？?\n]{0,8}?质量问题"
+    r"(?:一定|肯定|绝对|必然|确定|确实|毫无疑问)(?:就)?"
+    r"(?:是|属于|算|为)[^，。；;！!？?\n]{0,8}?质量(?:问题|缺陷)"
 )
 
 
@@ -414,6 +422,12 @@ def _skip_state_match(
     text: str, start: int, end: int, *, check_suffix: bool
 ) -> bool:
     prefix, after, _ = clause_around(text, start, end)
+    if is_question(prefix + after) or text[end:].startswith(("？", "?")):
+        return True
+    if re.search(r"(?:名单|清单|列表).*?(?:没有|未含|不含|不包括|未包含)", after):
+        return True
+    if re.match(r"(?:之?后|以后)(?:才|方|可|能|需|再|将)", after):
+        return True
     if has_condition(prefix):
         return True
     if negation_governs(prefix, after):
@@ -541,7 +555,8 @@ _REFUND_ACTION_RE = re.compile(
 )
 _AMOUNT_LIMIT_RE = re.compile(
     r"不超过|不高于|不多于|不大于|最多|最高|至多|上限|封顶|限额|顶多|"
-    r"最低|至少|不低于|不少于"
+    r"最低|至少|不低于|不少于|区间|范围|"
+    rf"\d\s*(?:{CURRENCY_PATTERN})?\s*(?:至|到|[-~～—])\s*\d"
 )
 
 
@@ -583,21 +598,28 @@ def _action_pattern_for_category(category: str | None) -> re.Pattern[str]:
 
 def extract_amount_mentions(clause: str) -> tuple[AmountMention, ...]:
     """抽取分句中的金额提及，判定对象类别、否定与上限。"""
-    category = _amount_category(clause)
-    limited = bool(_AMOUNT_LIMIT_RE.search(clause))
-    action_pattern = _action_pattern_for_category(category)
+    # 并列动作分别取证，保留原句坐标供缺项提示使用。
+    boundaries = [0, *(m.end() for m in re.finditer(
+        r"(?:并且|同时|以及|另行|但|且|并(?!非|不|未)|和)(?=[^，。]*?(?:退|赔|补))", clause
+    )), len(clause)]
     mentions: list[AmountMention] = []
     for match in _MONEY_RE.finditer(clause):
+        start = max(pos for pos in boundaries if pos <= match.start())
+        end = min(pos for pos in boundaries if pos >= match.end())
+        part = clause[start:end]
+        category = _amount_category(part)
+        limited = has_condition(part) or bool(_AMOUNT_LIMIT_RE.search(part))
+        action_pattern = _action_pattern_for_category(category)
         number_raw = match.group("number")
         currency_raw = match.group("currency")
         number_canon = compact(number_raw).replace(",", "").replace("，", "")
         currency_canon = compact(currency_raw).lower()
-        prefix, after, _ = clause_around(clause, match.start(), match.end())
+        prefix, after = clause[start:match.start()], clause[match.end():end]
         negated = negation_governs(prefix, after)
         if not negated:
-            for action in action_pattern.finditer(clause):
+            for action in action_pattern.finditer(part):
                 if negation_governs(
-                    clause[: action.start()], clause[action.end() :]
+                    part[: action.start()], part[action.end() :]
                 ):
                     negated = True
                     break

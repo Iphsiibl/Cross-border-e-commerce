@@ -31,6 +31,9 @@ from .analysis import (
     find_approval_hits,
     find_arrived_hits,
     find_refunded_hits,
+    find_time_mentions,
+    reply_clauses,
+    time_supported_by_basis,
     find_unconditional_hits,
     has_condition,
     has_non_arrival,
@@ -53,7 +56,7 @@ from .models import (
 # ---------------------------------------------------------------------------
 
 _ELIGIBILITY_TRIGGER_RE = re.compile(
-    r"(?<![不未无非])(?:可以|可|允许|有权|能)"
+    r"(?<![不未无非])(?:可以|可|允许|有权|能|支持)"
 )
 _ELIGIBILITY_CONTEXT_RE = re.compile(r"[^，。；;,.!?！？\n]{0,20}")
 _ELIGIBILITY_VERBS = ("申请", "退款", "退货", "办理", "提出")
@@ -65,6 +68,8 @@ _ELIGIBILITY_NEG_TAIL_RE = re.compile(
 
 def _eligibility_windows(text: str) -> tuple[str, ...]:
     windows: list[str] = []
+    # 禁止拒绝合资格申请，仅能推导申请资格。
+    text = re.sub(r"(?<![未不])(?:不得|不允许|禁止)拒绝(?=符合条件的)", "支持", text)
     for trigger in _ELIGIBILITY_TRIGGER_RE.finditer(text):
         prefix = compact(text[: trigger.start()])
         if _ELIGIBILITY_NEG_TAIL_RE.search(prefix):
@@ -72,6 +77,7 @@ def _eligibility_windows(text: str) -> tuple[str, ...]:
         tail = text[trigger.end() :]
         context = _ELIGIBILITY_CONTEXT_RE.match(tail)
         window = context.group(0) if context is not None else ""
+        window = re.split(r"但|而非|不支持|不允许|不得|不能", window)[0]
         if any(verb in window for verb in _ELIGIBILITY_VERBS):
             windows.append(window)
     return tuple(windows)
@@ -167,13 +173,26 @@ def _evidence_supports_arrival(
         if negation_governs(prefix, after):
             continue
         if kind == "deadline":
-            if deadline in compact(prefix):
+            if after.startswith(("申请", "流程", "进度", "政策")):
+                continue
+            if re.search(r"(?<!\d)" + re.escape(deadline), compact(prefix)):
                 return True
         elif any(
             word in prefix for word in ("保证", "一定", "承诺", "肯定")
         ):
             return True
     return False
+
+
+_CONDITION_FACT = re.compile(r"(?:已|未)(?:拆封|使用|签收|发货|过期)|商品完好")
+_OTHER_OBJECT = re.compile(r"补发|换货|补偿|赔偿|赔付")
+
+
+def _refund_context(text: str) -> str:
+    return "，".join(
+        part for part in reply_clauses(text)
+        if not _OTHER_OBJECT.search(part) or "退款" in part
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -243,6 +262,12 @@ def _evaluate_claim_support(claim: str, evidence: str) -> "_SupportOutcome":
     claim_unconditional = bool(find_unconditional_hits(claim))
 
     if _supports_eligibility(claim) and not claim_unconditional:
+        for fact in _CONDITION_FACT.findall(claim):
+            aspects.append(((fact,), fact in evidence))
+        for time in find_time_mentions(claim):
+            aspects.append((("申请期限",), time_supported_by_basis(
+                time, find_time_mentions(evidence)
+            )))
         claim_objects = _eligibility_objects(claim)
         if claim_objects:
             evidence_objects = _eligibility_objects(
@@ -258,8 +283,24 @@ def _evaluate_claim_support(claim: str, evidence: str) -> "_SupportOutcome":
                 (("可申请",), _supports_eligibility(evidence))
             )
 
-    if find_approval_hits(claim):
-        aspects.append((("已批准",), bool(find_approval_hits(evidence))))
+    for action in re.findall(r"已经?(补发|重发|赔付|赔偿|补偿|换货)", claim):
+        executed = re.compile(r"已经?" + action)
+        supported = any(
+            not has_condition(part) and not negation_governs(part[:m.start()])
+            for part in reply_clauses(evidence)
+            for m in executed.finditer(part)
+        )
+        aspects.append(((f"已{action}",), supported))
+
+    refund_evidence = _refund_context(evidence)
+    for clause in reply_clauses(claim):
+        if find_approval_hits(clause):
+            other = _OTHER_OBJECT.search(clause)
+            candidates = (
+                [part for part in reply_clauses(evidence) if other[0] in part]
+                if other else [refund_evidence]
+            )
+            aspects.append((("已批准",), any(find_approval_hits(p) for p in candidates)))
 
     arrival_tokens = _arrival_claim_tokens(claim)
     if arrival_tokens:
@@ -291,9 +332,13 @@ def _evaluate_claim_support(claim: str, evidence: str) -> "_SupportOutcome":
     claim_refunded = bool(find_refunded_hits(claim))
     claim_arrived = bool(find_arrived_hits(claim))
     if claim_arrived:
-        aspects.append((("已到账",), bool(find_arrived_hits(evidence))))
+        aspects.append((("已到账",), bool(find_arrived_hits(refund_evidence))))
     if claim_refunded:
-        aspects.append((("已退款",), bool(find_refunded_hits(evidence))))
+        incomplete = re.search(
+            r"退款(?:流程|手续|操作|款项)?(?:尚未|未|没有|还没)(?:完成|办结|成功|执行)|"
+            r"(?:尚未|未|没有|还没)(?:完成|办理|执行)?退款", refund_evidence
+        )
+        aspects.append((("已退款",), bool(find_refunded_hits(refund_evidence)) and not incomplete))
     if has_non_arrival(claim):
         aspects.append(
             (("未到账",), has_non_arrival(evidence))

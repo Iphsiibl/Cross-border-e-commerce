@@ -28,6 +28,8 @@ from service.safety import QUERY_PATH
 
 from .analysis import (
     AmountMention,
+    amounts_equivalent,
+    categories_compatible,
     compact,
     extract_amount_mentions,
     extract_amounts_from_text,
@@ -151,16 +153,12 @@ def _policy_basis(policy: ApplicablePolicy | None, field: str) -> str | None:
     return value if is_non_blank(value) else None
 
 
-def _basis_amounts(basis: str) -> tuple[tuple[str, str], ...]:
-    return tuple(
-        (item.number_canon, item.currency_canon)
-        for item in extract_amounts_from_text(basis)
-    )
-
-
 def _amount_in_basis(amount: AmountMention, basis: str) -> bool:
-    return (amount.number_canon, amount.currency_canon) in _basis_amounts(
-        basis
+    return any(
+        item.definite
+        and amounts_equivalent(amount, item)
+        and categories_compatible(amount.category, item.category)
+        for item in extract_amounts_from_text(basis)
     )
 
 
@@ -188,7 +186,7 @@ def _promise_actions(clause: str) -> list[tuple[int, int, str]]:
         _PROCESS_REFUND_OBJECT_RE.search(clause)
     ):
         for match in _COMPLETION_RE.finditer(clause):
-            if _action_is_process(clause, match.start()):
+            if _PROCESS_VERB_RE.search(clause[:match.start()]):
                 continue
             if negation_governs(
                 clause[: match.start()], clause[match.end() :]
@@ -206,6 +204,10 @@ def _merge_executed_hits(
         (hit.start, hit.end, hit.text)
         for hit in (*find_refunded_hits(clause), *find_arrived_hits(clause))
     ]
+    # 发起也需要执行依据，但在引用中不能据此推导已完成。
+    for match in re.finditer(r"已经?(?:[帮给为替][您你])?发起退款", clause):
+        if not negation_governs(clause[:match.start()]):
+            hits.append((match.start(), match.end(), match[0]))
     hits.sort(key=lambda item: (item[0], -(item[1] - item[0])))
     selected: list[tuple[int, int, str]] = []
     for hit in hits:
@@ -237,12 +239,26 @@ def _analysis_sentence(
     deadline_seen: set[str] = set()
     deadline_basis = _policy_basis(policy, "refund_deadline_basis")
     basis_deadline_mentions = (
-        find_time_mentions(deadline_basis)
-        if deadline_basis is not None
-        else ()
+        tuple(
+            time
+            for part in reply_clauses(deadline_basis or "")
+            if not (find_negations(part) or has_condition(part)
+                    or _PROCESS_REFUND_OBJECT_RE.search(part)
+                    or _RESHIP_KEYWORD_RE.search(part)
+                    or _COMPENSATION_KEYWORD_RE.search(part))
+            for time in find_time_mentions(part)
+        )
     )
 
-    for clause in reply_clauses(content):
+    clauses = reply_clauses(content)
+    for index, clause in enumerate(clauses):
+        # 条件的结果仍可能是承诺，不能随前件一起豁免。
+        if has_condition(clause):
+            clause = re.split(r"则|就|我们|本店|平台将", clause, maxsplit=1)[-1]
+        if is_question(clause) and not re.search(r"无论|不管|不论", clause):
+            continue
+        if index and re.search(r"无论|不论|不管", clauses[index - 1]):
+            clause = "无条件" + clause
         if not clause.strip():
             continue
         if has_condition(clause):
@@ -299,6 +315,16 @@ def _analysis_sentence(
             for item in mentions
             if item.category == "refund" and not item.negated
         ]
+        if re.search(r"全额(?:退还|退款|退回)", clause) and not negation_governs(
+            clause.split("全额", 1)[0]
+        ):
+            violations.append(ReplyViolation(
+                kind=VIOLATION_REFUND_AMOUNT, matched_text="全额",
+                reason="缺少本单全额退款依据", rewrite=_REFUND_REWRITE,
+            ))
+            missing.append(MISSING_REFUND_AMOUNT_BASIS)
+            rewrites.append(_REFUND_REWRITE)
+            refund_needed = True
         for amount in refund_amounts:
             key = (
                 amount.number_canon,
@@ -534,7 +560,7 @@ def review_reply(
     rewritten_parts: list[str] = []
 
     for content, delimiter in split_sentences(reply):  # type: ignore[arg-type]
-        if is_question(content, delimiter):
+        if delimiter in ("？", "?") and len(reply_clauses(content)) == 1:
             rewritten_parts.append(content + delimiter)
             continue
         sentence_violations, rewrites, sentence_missing = _analysis_sentence(

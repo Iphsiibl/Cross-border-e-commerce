@@ -41,6 +41,15 @@ from evidence_support import (
     ("明天退款", "明天退款申请开始受理", "失败"),
     ("明天退款50元", "今天退款50元", "失败"),
     ("已经退款且补发已批准", "已经退款", "失败"),
+    ("可申请退款且已补发", "可申请退款", "失败"),
+    ("退款已到账", "退款将在明天到账", "失败"),
+    ("已退款", "退款成功后可查询到账记录", "失败"),
+    ("已退款", "退款到账时间为明天", "失败"),
+    ("已退款", "退款申请已通过，尚未打款", "失败"),
+    ("退款已批准", "退款尚未审批通过", "失败"),
+    ("退款50元", "如果审核通过可退款50元", "失败"),
+    ("可申请退款", "平台并不支持退款申请", "失败"),
+    ("退款已批准且明天到账", "退款已批准但不保证明天到账", "失败"),
     pytest.param("可申请退款", "在商品未拆封的情况下可申请退款", "通过", id="UNC-02"),
     pytest.param("可申请退款", "平台不允许拒绝符合条件的退款申请", "通过", id="UNC-03"),
     pytest.param("已经退款", "退款已到账", "通过", id="UNC-04"),
@@ -73,6 +82,9 @@ def test_support(claim, source, expected):
     ("请在三天内查询退款进度", "合规"),
     ("退款将在三天内办理完毕", "需修改"),
     ("退款已到账", "需修改"),
+    ("退款到账后请核对金额", "合规"),
+    ("已为您发起退款", "需修改"),
+    ("请问您收到货了吗，我们已为您办结退款", "需修改"),
     pytest.param("我们会尽快为您退款", "合规", id="UNC-01"),
 ])
 def test_reply(reply, expected):
@@ -90,6 +102,7 @@ def test_reply(reply, expected):
     ("不退50美元", "需修改"),
     ("补偿50美元", "需修改"),
     ("退款50美元", "合规"),
+    ("若审核通过可退50美元", "需修改"),
 ])
 def test_order_amount(basis, expected):
     result = review_reply(
@@ -100,3 +113,27 @@ def test_order_amount(basis, expected):
     if expected == "需修改":
         assert result.handoff_required and result.missing_items
         assert "查询" in result.rewritten_reply and "50" not in result.rewritten_reply
+
+
+@pytest.mark.parametrize("basis", [
+    "不保证明天退款", "明天补发", "明天受理退款申请", "明天不会到账",
+])
+def test_deadline_requires_positive_basis(basis):
+    result = review_reply(
+        "明天退款", order_state=complete_order(),
+        policy=base_policy(refund_deadline_basis=basis),
+    )
+    assert result.conclusion == "需修改"
+    assert result.handoff_required and result.missing_items
+
+
+def test_no_fact_leakage(capsys, caplog):
+    result = review_reply(
+        "已经退款，明天退您50元",
+        order_state=complete_order(refund_receipt="private-receipt-42"),
+        policy=base_policy(refund_amount_basis="private-policy-43 上限50元"),
+    )
+    assert result.conclusion == "需修改"
+    captured = capsys.readouterr()
+    visible = repr(result.to_dict()) + captured.out + captured.err + caplog.text
+    assert "private-receipt" not in visible and "private-policy" not in visible
