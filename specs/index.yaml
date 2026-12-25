@@ -129,8 +129,10 @@ tasks:
       完成标准：全部关联 ACC 通过。默认站点、币种等配置可见，非法站点、TTL 和利润率均按规格处理，敏感值不回显。
   T-202:
     title: 识别意图并处理通用问答
-    status: IN_PROGRESS
+    status: DONE
     evidence: |-
+      2026-12-25 按项目方授权由 Codex 逐项验收本任务全部 ACC 通过。第五批专项 1467、关联上游 1231、工具 27、python -m pytest -q 全仓 3361 项通过，问题处理见 R-04。
+      2026-12-25 Codex 在 main 13f40b8 复验，递归参数与深层 JSON 降级，97 项。
       2026-12-25 合并提交 3ebab36，独立复核通过，待用户验收。
       python -m pytest -q tests/research/intent，96 项通过；python -m pytest -q，2307 项通过（0 failed）。
       ACC-001 三类意图与 11 种枚举；ACC-022 LLM 缺失、超时、异常、非法 JSON 与非法意图降级 qna；ACC-101 空输入、缺失关键词与站点边界；ACC-009 通用问答不调用工具且语言跟随提示词；ACC-126 LLM 不可用返回固定可读提示；并发只读一致。
@@ -150,8 +152,10 @@ tasks:
       完成标准：全部关联 ACC 通过。三类意图正确分流，缺关键词、解析超时及问答不可用均有明确处理，问答不执行工具。
   T-203:
     title: 计算市场概览与趋势
-    status: IN_PROGRESS
+    status: DONE
     evidence: |-
+      2026-12-25 按项目方授权由 Codex 逐项验收本任务全部 ACC 通过。第五批专项 1467、关联上游 1231、工具 27、python -m pytest -q 全仓 3361 项通过，问题处理见 R-04。
+      2026-12-25 Codex 在 main 13f40b8 复验，不连续月份禁算同比，148 项。
       2026-12-25 合并提交 8537e78，独立复核通过，待用户验收。
       python -m pytest -q tests/research/market，147 项通过；python -m pytest -q，2307 项通过（0 failed）。
       ACC-003 市场概览 30 条样本与品牌集中度 60%；ACC-004 24 个月趋势样本；ACC-020 断源与空样本空结构 Low；ACC-106 价格缺失逐项跳过；ACC-107 方向临界值 1.1/0.9；ACC-108 断源不判下行；补充边界、清洗与并发只读一致。
@@ -173,8 +177,10 @@ tasks:
       完成标准：全部关联 ACC 通过。离线复算市场指标和趋势临界值，断源时返回低置信说明，不误判为趋势下行。
   T-204:
     title: 分析类目竞品与评论
-    status: IN_PROGRESS
+    status: DONE
     evidence: |-
+      2026-12-25 按项目方授权由 Codex 逐项验收本任务全部 ACC 通过。第五批专项 1467、关联上游 1231、工具 27、python -m pytest -q 全仓 3361 项通过，问题处理见 R-04。
+      2026-12-25 Codex 在 main 13f40b8 复验，非月销量单位留空，99 项。
       2026-12-25 合并提交 8b49475，独立复核通过，待用户验收。
       python -m pytest -q tests/research/competition，95 项通过；python -m pytest -q，2307 项通过（0 failed）。
       ACC-109 根类目树与下钻深度；ACC-110 BSR 基准线与规模估计标注；ACC-111 竞品价格区间、均分与 Listing 质量评分；ACC-112 预估销量标注、Q-137 月周期白名单与空样本降级；ACC-113 评论聚合、情感与关键词及 ASIN 复用；ACC-114 空评论与模拟评论兜底标识；并发只读一致。
@@ -195,8 +201,10 @@ tasks:
       完成标准：全部关联 ACC 通过。校验类目深度、竞品估算标记与评论聚合，传入 ASIN 可复用，空评论有明示。
   T-205:
     title: 扩展关键词并比较供应商
-    status: IN_REVIEW
+    status: DONE
     evidence: |-
+      2026-12-25 按项目方授权由 Codex 逐项验收本任务全部 ACC 通过。第五批专项 1467、关联上游 1231、工具 27、python -m pytest -q 全仓 3361 项通过，问题处理见 R-04。
+      2026-12-25 Codex 在 main 13f40b8 复验，来源标识、空结果与汇率分组，193 项。
       2026-12-25 合并提交 998134d，独立复核通过，待用户验收。
       python -m pytest -q tests/research/sourcing，193 项通过；python -m pytest -q，2640 项通过（0 failed）。
       ACC-115 离线建议词 20 与 5 条截断及核心词、长尾词、低竞争词分组；ACC-116 2/3/4/5 词竞争度分档与中文 unknown；ACC-117 建议词不可获取时预设扩展词兜底、逐条标识且搜索量为空；ACC-120 1688 四条报价升序与价格区间；ACC-121 无汇率按币种分组、有可追溯汇率统一排序并标注来源；补充边界、汇率留痕与并发只读一致。
@@ -218,8 +226,10 @@ tasks:
       完成标准：全部关联 ACC 通过。核对词长分档、建议词降级以及同口径报价排序，缺换汇依据不混排。
   T-206:
     title: 测算选品利润
-    status: IN_PROGRESS
+    status: DONE
     evidence: |-
+      2026-12-25 按项目方授权由 Codex 逐项验收本任务全部 ACC 通过。第五批专项 1467、关联上游 1231、工具 27、python -m pytest -q 全仓 3361 项通过，问题处理见 R-04。
+      2026-12-25 Codex 在 main 13f40b8 复验，仓储假设与费表来源，74 项。
       2026-12-25 合并提交 eb5df6c，独立复核通过，待用户验收。
       python -m pytest -q tests/research/margin，72 项通过；python -m pytest -q，2640 项通过（0 failed）。
       ACC-005 售价 29.99、成本 8.50、运费税率 0 示例测算，佣金 15% 且不低于 0.30、FBA 查表与利润率复算；ACC-118 售价 1.50 取最低佣金 0.30、未知尺寸档输出缺失说明且不给 FBA 与净利润；ACC-119 缺售价或成本返回补充请求、售价 0 利润率留空并说明分母为 0；补充边界、费率表生效期与并发只读一致。
@@ -432,8 +442,10 @@ tasks:
       完成标准：全部关联 ACC 通过。用受控模拟动作核对审批与追加账本，跳步拒绝、并发批准仅一次生效、策略版本缺失不写单，按键可追溯。
   T-308:
     title: 创建待批采购单
-    status: IN_PROGRESS
+    status: DONE
     evidence: |-
+      2026-12-25 按项目方授权由 Codex 逐项验收本任务全部 ACC 通过。第五批专项 1467、关联上游 1231、工具 27、python -m pytest -q 全仓 3361 项通过，问题处理见 R-04。
+      2026-12-25 Codex 在 main 13f40b8 复验，敏感提示替换、取消守卫与并发去重，82 项。
       2026-12-25 合并提交 40ad9ed，独立复核通过，待用户验收。
       python -m pytest -q tests/supply/orders，77 项通过；python -m pytest -q，2307 项通过（0 failed）。
       ACC-014 草稿创建待批 PO、同键重复返回同一 PO 且账本留痕；ACC-212 4800 元 auto 建议转单仍待采购经理批准且未批 ERP 写入为零；ACC-213 复核拒绝、并发唯一、意图占用释放、取消拦截、停止审计与接入守卫约束。
@@ -565,8 +577,10 @@ tasks:
       完成标准：全部关联 ACC 通过。RMA 五阶段可关联订单和质检，退款与库存回补分离，售后四项指标各附来源，缺资金来源时金额为空。
   T-503:
     title: 判断退货率与样本可信度
-    status: IN_PROGRESS
+    status: DONE
     evidence: |-
+      2026-12-25 按项目方授权由 Codex 逐项验收本任务全部 ACC 通过。第五批专项 1467、关联上游 1231、工具 27、python -m pytest -q 全仓 3361 项通过，问题处理见 R-04。
+      2026-12-25 Codex 在 main 13f40b8 复验，超额退货原值留痕及人工复核，69 项。
       2026-12-25 合并提交 2cf2706，独立复核通过，待用户验收。观察截点表述按实现修正为调用方解析时区、模块无站点时区字段（仅注释与说明）。
       python -m pytest -q tests/service/rates，68 项通过；python -m pytest -q，2640 项通过（0 failed）。
       ACC-037 甲 10/200=5%、乙 10/20=50%、丙 10/未知=未知且不出现 0 或 0%；ACC-504 履约 29 低置信、30 且退货期已满不低置信、30 但未满低置信、履约 0 为未知及观察期边界；ACC-505 窗口错位提示口径不一致并拒绝计算；补充边界、只读与并发一致。
@@ -608,8 +622,10 @@ tasks:
       完成标准：全部关联 ACC 通过。本机 HTTP 验证角色、版本及适用性过滤，精确和语义检索均命中。两个查询占满时第三个排队超过五秒返回 429 和 Retry-After，未执行查询。
   T-505:
     title: 验证引用与答复依据
-    status: IN_PROGRESS
+    status: DONE
     evidence: |-
+      2026-12-25 按项目方授权由 Codex 逐项验收本任务全部 ACC 通过。第五批专项 1467、关联上游 1231、工具 27、python -m pytest -q 全仓 3361 项通过，问题处理见 R-04。
+      2026-12-25 Codex 在 main 13f40b8 复验，d7377ad 逐项核验退货与换货，705 项，冻结 dda665c 174/174，UNC 5/5 与离线建议一致。
       2026-12-25 本地交验。caeb7bc 首组 61 项见红 42 项，追加 18 项见红 8 项。c4fbeb6 修复，18b033c 合入本地 main。
       python -m pytest -q tests/service/evidence 在两处均通过 679 项。ACC-512 来源与章节、513 分项支持、514 缺项转人工、515 金额期限与回执、516 质量改写与缺状态均通过。含第六轮 35 条、并发只读、隔离及泄露检查。
       python -m pytest -q tests/service/safety tests/service/search 通过 108 项。python -m pytest -q 分支通过 2986 项，主线通过 3319 项。
