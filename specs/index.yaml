@@ -607,11 +607,29 @@ tasks:
       完成标准：全部关联 ACC 通过。本机 HTTP 验证角色、版本及适用性过滤，精确和语义检索均命中。两个查询占满时第三个排队超过五秒返回 429 和 Retry-After，未执行查询。
   T-505:
     title: 验证引用与答复依据
-    status: IN_PROGRESS
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 本地交验。caeb7bc 首组 61 项见红 42 项，追加 18 项见红 8 项。c4fbeb6 修复，18b033c 合入本地 main。
+      python -m pytest -q tests/service/evidence 在两处均通过 679 项。ACC-512 来源与章节、513 分项支持、514 缺项转人工、515 金额期限与回执、516 质量改写与缺状态均通过。含第六轮 35 条、并发只读、隔离及泄露检查。
+      python -m pytest -q tests/service/safety tests/service/search 通过 108 项。python -m pytest -q 分支通过 2986 项，主线通过 3319 项。
+      冻结 dda665c，运行 python -X utf8 -B .worktrees/feat-auto-20261225-98ae65a8/review/t505/run_review.py --src src --fail-on-mismatch。
+      分支复跑将 src 参数改为 .worktrees/feat-auto-20261225-9021e3cd/src。df55217 误放 16、误拦 6，修复后两处均为引用 83/83、答复 91/91，无异常。另跑 python -m pytest -q tests/service/evidence -k UNC- 通过 5 项，建议见 Q-207。
     accepts: [ACC-512, ACC-513, ACC-514, ACC-515, ACC-516]
     depends_on: [T-501, T-504]
     write_scope: [src/service/evidence, tests/service/evidence]
     questions: [Q-034]
+    tests:
+      - tests/service/evidence/test_acc512_citation_presence.py
+      - tests/service/evidence/test_acc513_claim_support.py
+      - tests/service/evidence/test_acc514_evidence_gaps.py
+      - tests/service/evidence/test_acc515_reply_commitments.py
+      - tests/service/evidence/test_acc516_reply_rewrites.py
+      - tests/service/evidence/test_evidence_boundaries.py
+      - tests/service/evidence/test_evidence_concurrency.py
+      - tests/service/evidence/test_round3_dual_acceptance.py
+      - tests/service/evidence/test_round4_stress_acceptance.py
+      - tests/service/evidence/test_round5_counterexamples.py
+      - tests/service/evidence/test_round7_support.py
     verify: |-
       python -m pytest -q tests/service/evidence
       完成标准：全部关联 ACC 通过。逐条比对命中来源与正文支持性，伪造引用或无依据承诺被拦截，缺证据列待补材料并转人工。
