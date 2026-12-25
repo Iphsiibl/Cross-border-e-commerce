@@ -240,6 +240,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.restart_command:
         # ACC-524：重启服务后原账号仍可登录，已退出的会话仍被拒。
+        active_cookie = client.cookie("platform_sessionid")
         completed = subprocess.run(
             args.restart_command,
             shell=True,
@@ -270,6 +271,17 @@ def main(argv: list[str] | None = None) -> int:
             "ACC-524 重启后已退出会话的标识仍被拒",
             status == 401,
             f"状态码 {status} {body.strip()[:80]}",
+        )
+        # Q-228 的实际表现：未退出的会话在重启后仍然有效（沿用 Django 数据库会话默认行为）。
+        still = Client(args.base_url)
+        status, body, _ = still.call(
+            "/api/session",
+            headers={"Cookie": f"platform_sessionid={active_cookie}"},
+        )
+        result.check(
+            "Q-228 实际表现：未退出的会话在重启后仍然有效",
+            status == 200,
+            f"状态码 {status} {body.strip()[:60]}",
         )
         after = client.call(
             "/api/auth/login",
