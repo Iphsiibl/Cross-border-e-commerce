@@ -11,6 +11,7 @@ from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts import providers, services
+from workspaces.services import WorkspaceNotConfigured
 
 
 class BadRequest(Exception):
@@ -69,6 +70,8 @@ def setup(request):
         )
     except services.AdminAlreadyExists as exc:
         return _error("admin_exists", str(exc), 409)
+    except WorkspaceNotConfigured as exc:
+        return _error("workspace_not_configured", str(exc), 400)
     except services.InvalidSetup as exc:
         return _error("invalid_input", "输入不合法。", 400, errors=exc.errors)
     body = result.identity.to_payload()

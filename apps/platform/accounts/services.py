@@ -122,6 +122,10 @@ def create_first_admin(*, username: str, password: str, workspace_kind: str) -> 
     已有本地管理员时抛出 AdminAlreadyExists；并发创建时数据库唯一闸门只允许一个事务成功。
     """
     username = (username or "").strip()
+    # 先判定是否已有本地管理员：入口一旦用过就关闭，任何创建请求都明确说明已有管理员，
+    # 不再进入重名判断。
+    if local_admin_exists() or SetupState.objects.exists():
+        raise AdminAlreadyExists("已存在本地管理员，不能重复创建。")
     kind = _validate_workspace_kind(workspace_kind)
     _validate_username(username)
     if not password:

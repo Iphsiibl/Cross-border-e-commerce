@@ -81,12 +81,40 @@ class Client:
         self.call("/")
 
 
+def wait_for_health(client, attempts: int = 30, delay: float = 1.0) -> bool:
+    """等实例就绪再断言。冷启动时未就绪不能当成通过或失败。"""
+    for _ in range(max(1, attempts)):
+        try:
+            status, _, _ = client.call("/api/health")
+        except OSError:
+            status = 599
+        if status == 200:
+            return True
+        if delay:
+            time.sleep(delay)
+    return False
+
+
+def identity_signature(payload: dict) -> tuple:
+    """取会话身份的可比部分：账号、角色、工作区、店铺与来源。"""
+    workspace = payload.get("workspace") or {}
+    shop = payload.get("shop") or {}
+    return (
+        payload.get("username"),
+        payload.get("role"),
+        workspace.get("code"),
+        shop.get("code"),
+        payload.get("source"),
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="本机平台真实服务验收")
     parser.add_argument("--base-url", default="http://127.0.0.1:8011")
     parser.add_argument("--username", default="e2e-admin")
     parser.add_argument("--password", required=True)
     parser.add_argument("--skip-setup", action="store_true", help="跳过并发创建检查")
+    parser.add_argument("--health-attempts", type=int, default=30, help="等待实例就绪的最大次数")
     parser.add_argument("--restart-command", default="", help="可选：重启服务的命令，用于验证重启后的会话与账号")
     args = parser.parse_args(argv)
 
@@ -95,15 +123,49 @@ def main(argv: list[str] | None = None) -> int:
     client.prime()
     username = args.username
 
+    # 冷启动时先等实例就绪，避免把未就绪误判成通过或失败。
+    if not wait_for_health(client, attempts=args.health_attempts, delay=1.0):
+        print(f"实例在预期时间内没有就绪：{args.base_url}")
+        print("未执行任何断言；请先确认服务已启动再复跑。")
+        return 2
+    print(f"实例已就绪：{args.base_url}")
+
     status, body, _ = client.call("/api/setup/status")
     result.check("查询首次创建入口状态", status == 200, body.strip())
 
-    if not args.skip_setup:
+    # 业务工作区取值未确认（Q-231）：缺配置时创建被拒，不写入默认业务事实。
+    # 这项必须在本机还没有管理员时验证，因此放在并发创建之前。
+    business = client.call(
+        "/api/setup",
+        method="POST",
+        payload={
+            "username": f"{args.username}-biz",
+            "password": args.password,
+            "workspace_kind": "business",
+        },
+    )
+    business_body = json.loads(business[1]) if business[1].startswith("{") else {}
+    business_ready = business[0] == 201
+    if business_ready:
+        result.check(
+            "业务工作区按本机显式配置创建",
+            True,
+            json.dumps(business_body.get("workspace", {}), ensure_ascii=False)[:120],
+        )
+        username = f"{args.username}-biz"
+    else:
+        result.check(
+            "业务工作区缺配置时创建被拒且不写入默认业务事实",
+            business[0] == 400 and business_body.get("code") == "workspace_not_configured",
+            f"状态码 {business[0]} {business_body.get('code')}",
+        )
+
+    if not args.skip_setup and not business_ready:
         # ACC-521：两个创建请求同时到达。
         barrier = threading.Barrier(2)
         codes: list[int] = []
         lock = threading.Lock()
-        candidates = [f"{args.username}-a", f"{args.username}-b"]
+        candidates = [args.username, args.username]
 
         def worker(name: str) -> None:
             local = Client(args.base_url)
@@ -133,14 +195,14 @@ def main(argv: list[str] | None = None) -> int:
         for thread in threads:
             thread.join(timeout=60)
         result.check(
-            "ACC-521 并发创建只成功一次",
+            "ACC-521 同名并发创建只成功一次",
             sorted(codes) == [201, 409],
             f"状态码 {sorted(codes)}",
         )
 
-        # 胜出的账号：只有它能用原口令登录，被拒的那个账号没有被创建。
+        # 胜出的账号：只有它能用原口令登录。
         winner = ""
-        for name in candidates:
+        for name in {args.username}:
             code, _, _ = client.call(
                 "/api/auth/login",
                 method="POST",
@@ -148,8 +210,157 @@ def main(argv: list[str] | None = None) -> int:
             )
             if code == 200:
                 winner = name
-        result.check("ACC-521 只有一个并发请求的账号被创建", bool(winner), winner or "无")
+        result.check("ACC-521 同名并发只建出一个可登录账号", bool(winner), winner or "无")
         username = winner or args.username
+
+        # ACC-521：同名重复创建必须明确说明已有本地管理员，且不覆盖原账号。
+        same = client.call(
+            "/api/setup",
+            method="POST",
+            payload={
+                "username": username,
+                "password": args.password,
+                "workspace_kind": "demo",
+            },
+        )
+        same_body = json.loads(same[1]) if same[1].startswith("{") else {}
+        result.check(
+            "ACC-521 同名重复创建被拒且说明已有管理员",
+            same[0] == 409 and same_body.get("code") == "admin_exists",
+            f"状态码 {same[0]} {same_body.get('code')} {same_body.get('detail', '')[:60]}",
+        )
+        relogin = client.call(
+            "/api/auth/login",
+            method="POST",
+            payload={"username": username, "password": args.password},
+        )
+        result.check(
+            "ACC-521 同名重复创建后原账号口令不变",
+            relogin[0] == 200,
+            f"状态码 {relogin[0]}",
+        )
+
+        # ACC-521：已有管理员后，异名并发创建同样被拒，不会建出第二个账号。
+        other_codes: list[int] = []
+        other_barrier = threading.Barrier(2)
+        other_lock = threading.Lock()
+
+        def other_worker(name: str) -> None:
+            local = Client(args.base_url)
+            local.prime()
+            other_barrier.wait(timeout=20)
+            try:
+                code, _, _ = local.call(
+                    "/api/setup",
+                    method="POST",
+                    payload={
+                        "username": name,
+                        "password": args.password,
+                        "workspace_kind": "demo",
+                    },
+                )
+            except urllib.error.HTTPError as exc:
+                code = exc.code
+            with other_lock:
+                other_codes.append(code)
+
+        other_threads = [
+            threading.Thread(target=other_worker, args=(f"{args.username}-a",)),
+            threading.Thread(target=other_worker, args=(f"{args.username}-b",)),
+        ]
+        for thread in other_threads:
+            thread.start()
+        for thread in other_threads:
+            thread.join(timeout=60)
+        result.check(
+            "ACC-521 已有管理员后异名并发创建都被拒",
+            sorted(other_codes) == [409, 409],
+            f"状态码 {sorted(other_codes)}",
+        )
+        for name in (f"{args.username}-a", f"{args.username}-b"):
+            code, _, _ = client.call(
+                "/api/auth/login",
+                method="POST",
+                payload={"username": name, "password": args.password},
+            )
+            result.check(
+                f"ACC-521 异名候选账号 {name} 未被创建",
+                code == 401,
+                f"登录状态码 {code}",
+            )
+
+    # ACC-521：已有管理员后，异名创建同样被拒，不会建出第二个账号。
+    other = client.call(
+        "/api/setup",
+        method="POST",
+        payload={
+            "username": f"{args.username}-other",
+            "password": args.password,
+            "workspace_kind": "demo",
+        },
+    )
+    other_body = json.loads(other[1]) if other[1].startswith("{") else {}
+    result.check(
+        "ACC-521 已有管理员后异名创建也被拒",
+        other[0] == 409 and other_body.get("code") == "admin_exists",
+        f"状态码 {other[0]} {other_body.get('code')}",
+    )
+
+    # 并发登录：两个登录请求都成功且得到同一身份；不产生第二个账号。
+    # 不对「同一时刻只有一个活动会话」设规则。
+    login_barrier = threading.Barrier(2)
+    login_results: list[tuple[int, str]] = []
+    login_lock = threading.Lock()
+
+    def login_worker() -> None:
+        local = Client(args.base_url)
+        local.prime()
+        login_barrier.wait(timeout=20)
+        try:
+            code, body, _ = local.call(
+                "/api/auth/login",
+                method="POST",
+                payload={"username": username, "password": args.password},
+            )
+        except urllib.error.HTTPError as exc:
+            code, body = exc.code, exc.read().decode("utf-8")
+        with login_lock:
+            login_results.append((code, body))
+
+    login_threads = [threading.Thread(target=login_worker) for _ in range(2)]
+    for thread in login_threads:
+        thread.start()
+    for thread in login_threads:
+        thread.join(timeout=60)
+    result.check(
+        "并发登录两个请求都成功",
+        sorted(code for code, _ in login_results) == [200, 200],
+        f"状态码 {sorted(code for code, _ in login_results)}",
+    )
+    signatures = {
+        identity_signature(json.loads(body))
+        for code, body in login_results
+        if code == 200 and body.startswith("{")
+    }
+    result.check(
+        "并发登录得到同一身份",
+        len(signatures) == 1,
+        str(signatures),
+    )
+    after_login = client.call(
+        "/api/setup",
+        method="POST",
+        payload={
+            "username": f"{args.username}-after-login",
+            "password": args.password,
+            "workspace_kind": "demo",
+        },
+    )
+    result.check(
+        "并发登录后仍只有一个管理员",
+        after_login[0] == 409,
+        f"状态码 {after_login[0]}",
+    )
 
     # ACC-522：错口令被拒且不建立会话。
     wrong = client.call(
@@ -272,16 +483,15 @@ def main(argv: list[str] | None = None) -> int:
             status == 401,
             f"状态码 {status} {body.strip()[:80]}",
         )
-        # Q-228 的实际表现：未退出的会话在重启后仍然有效（沿用 Django 数据库会话默认行为）。
+        # Q-228 未确认：只作观察记录，不计入验收成败，也不作为门槛。
         still = Client(args.base_url)
         status, body, _ = still.call(
             "/api/session",
             headers={"Cookie": f"platform_sessionid={active_cookie}"},
         )
-        result.check(
-            "Q-228 实际表现：未退出的会话在重启后仍然有效",
-            status == 200,
-            f"状态码 {status} {body.strip()[:60]}",
+        print(
+            "[观察] Q-228（未确认，仅记录不计入验收）重启后未退出的会话实际表现为 "
+            f"状态码 {status}"
         )
         after = client.call(
             "/api/auth/login",

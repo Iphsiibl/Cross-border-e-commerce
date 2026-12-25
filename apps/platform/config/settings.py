@@ -151,11 +151,36 @@ PLATFORM_DEMO_SHOP_CODE = os.environ.get("PLATFORM_DEMO_SHOP_CODE", "US-01")
 PLATFORM_DEMO_SITE = os.environ.get("PLATFORM_DEMO_SITE", "US")
 PLATFORM_DEMO_TIMEZONE = os.environ.get("PLATFORM_DEMO_TIMEZONE", "America/Los_Angeles")
 PLATFORM_DEMO_CURRENCY = os.environ.get("PLATFORM_DEMO_CURRENCY", "USD")
-# 业务工作区沿用同一份本机站点配置，店铺编号为本机默认值。
-PLATFORM_BUSINESS_SHOP_CODE = os.environ.get("PLATFORM_BUSINESS_SHOP_CODE", "BUSINESS-01")
-PLATFORM_BUSINESS_SITE = os.environ.get("PLATFORM_BUSINESS_SITE", "US")
-PLATFORM_BUSINESS_TIMEZONE = os.environ.get("PLATFORM_BUSINESS_TIMEZONE", "America/Los_Angeles")
-PLATFORM_BUSINESS_CURRENCY = os.environ.get("PLATFORM_BUSINESS_CURRENCY", "USD")
+
+# 业务工作区的每一项取值都只来自本机显式配置，没有任何默认值。
+# 口径未决（开放问题 Q-231）：编号、显示名、店铺、站点、时区、币种与来源都尚未确认，
+# 缺配置时不得自行填入业务事实，改为拒绝创建业务工作区。
+BUSINESS_WORKSPACE_ENV_KEYS = {
+    "code": "PLATFORM_BUSINESS_WORKSPACE_CODE",
+    "display_name": "PLATFORM_BUSINESS_WORKSPACE_NAME",
+    "shop_code": "PLATFORM_BUSINESS_SHOP_CODE",
+    "site": "PLATFORM_BUSINESS_SITE",
+    "timezone": "PLATFORM_BUSINESS_TIMEZONE",
+    "currency": "PLATFORM_BUSINESS_CURRENCY",
+    "source_label": "PLATFORM_BUSINESS_SOURCE_LABEL",
+}
+
+
+def build_business_workspace_template(environ=None) -> dict | None:
+    """按本机显式配置拼出业务工作区模板。
+
+    任何一项都没有默认值：缺配置时返回 None，由调用方拒绝创建，
+    不得把未确认的业务事实写进工作区记录。
+    """
+    source = os.environ if environ is None else environ
+    values = {
+        key: (source.get(env) or "").strip()
+        for key, env in BUSINESS_WORKSPACE_ENV_KEYS.items()
+    }
+    if not all(values.values()):
+        return None
+    return values
+
 
 PLATFORM_WORKSPACE_TEMPLATES = {
     "demo": {
@@ -167,15 +192,7 @@ PLATFORM_WORKSPACE_TEMPLATES = {
         "currency": PLATFORM_DEMO_CURRENCY,
         "source_label": "演示",
     },
-    "business": {
-        "code": "BUSINESS",
-        "display_name": "业务工作区",
-        "shop_code": PLATFORM_BUSINESS_SHOP_CODE,
-        "site": PLATFORM_BUSINESS_SITE,
-        "timezone": PLATFORM_BUSINESS_TIMEZONE,
-        "currency": PLATFORM_BUSINESS_CURRENCY,
-        "source_label": "本地录入",
-    },
+    "business": build_business_workspace_template(),
 }
 
 # --- M1 边界开关 ------------------------------------------------------------

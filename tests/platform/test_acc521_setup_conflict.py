@@ -85,7 +85,7 @@ def test_two_concurrent_setup_requests_create_only_one_admin():
     from django.test import Client
 
     barrier = threading.Barrier(2)
-    results: list[tuple[str, int]] = []
+    results: list[tuple[str, int, str]] = []
     failures: list[str] = []
 
     def worker(username: str, kind: str) -> None:
@@ -97,17 +97,19 @@ def test_two_concurrent_setup_requests_create_only_one_admin():
                 data=setup_payload(username=username, workspace_kind=kind),
                 content_type="application/json",
             )
-            results.append((username, response.status_code))
+            results.append(
+                (username, response.status_code, response.json().get("code", ""))
+            )
         except Exception as exc:  # pragma: no cover - 只在异常时记录
             failures.append(repr(exc))
         finally:
             connections.close_all()
 
-    # 两个请求选不同工作区类型：只有数据库闸门能挡住第二个，
-    # 不能靠工作区编号唯一这类偶然约束蒙混过关。
+    # 两个请求选同一个工作区类型：闸门先落库，唯一约束挡住第二个事务。
+    # 异名且不同工作区类型的并发场景见 test_acc521_same_username.py。
     threads = [
         threading.Thread(target=worker, args=("admin-a", "demo")),
-        threading.Thread(target=worker, args=("admin-b", "business")),
+        threading.Thread(target=worker, args=("admin-b", "demo")),
     ]
     for thread in threads:
         thread.start()
@@ -116,17 +118,19 @@ def test_two_concurrent_setup_requests_create_only_one_admin():
 
     assert not failures, failures
     assert len(results) == 2
-    assert sorted(code for _, code in results) == [201, 409]
+    assert sorted(status for _, status, _ in results) == [201, 409]
+    rejected = next(item for item in results if item[1] == 409)
+    assert rejected[2] == "admin_exists", results
 
     from django.contrib.auth.models import User
 
     assert _admin_count() == 1
     assert User.objects.count() == 1
 
-    winner = next(username for username, code in results if code == 201)
-    rejected = next(username for username, code in results if code == 409)
+    winner = next(username for username, status, _ in results if status == 201)
+    rejected_name = next(username for username, status, _ in results if status == 409)
     assert User.objects.filter(username=winner).exists()
-    assert not User.objects.filter(username=rejected).exists()
+    assert not User.objects.filter(username=rejected_name).exists()
 
     # 胜出账号可用原口令登录
     client = Client()
