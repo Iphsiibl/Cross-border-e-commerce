@@ -5,17 +5,38 @@
   ``service.control.execute(...)``；不得直接调用未绑定的基类方法
   （如 ``ControlPlane.execute(service.control, ...)``），不得访问或改写
   T-308 / T-307 的私有属性。
-- 取消后的采购单由守卫以 ``OrderStateError`` 拦截，不写 ERP、不改审批
-  状态、不追加账本（Q-174）。
-- 同键并发写入经本服务写锁序列化：首次由 ``ControlPlane.execute`` 唯一追加
-  成功 ``erp_write``，其余返回同一回执并各追加一条 ``duplicate`` 记录
+- 原始审批路径（未修改采购单）：取消后基础 PO 为 ``cancelled``，经
+  ``service.control.execute`` / ``service.execute_approved`` 的写入由
+  T-308 守卫以 ``OrderStateError`` 拦截，不写 ERP、不改审批状态、不追加
+  账本（Q-174）。
+- 本服务入口 ``ErpPurchaseService.execute``：对取消（含修改后取消再批准）、
+  failed、回执不明等，在调用上游前按执行层视图/唯一回执拦截或复用；同键
+  并发写入经本服务写锁序列化，首次由 ``ControlPlane.execute`` 唯一追加成功
+  ``erp_write``，其余返回同一回执并各追加一条 ``duplicate`` 记录
   （ACC-025、ADR-0004、Q-081）。
 - 回执不明保留在途（不释放意图），先按同键核查再复用或补写一次；明确拒绝
-  记 failed 并保留原审批与拒绝回执（Q-026、Q-053）。两者都不标已执行。
+  在本服务视图记 failed 并保留原审批与拒绝回执（Q-026、Q-053）。两者都不
+  标已执行。
 
-执行层视图：T-308 ``OrderService`` 的公开接口不暴露 failed 终态与修改数量
-重审迁移，本服务在内存中维护 ``OrderOverlay`` 叠加字段并通过本服务查询
-返回带叠加的不可变 ``PurchaseOrder`` 视图；不改写上游内部状态。
+执行层视图与上游同步边界：
+- T-308 ``OrderService`` 的公开接口不暴露 failed 终态与修改数量重审迁移，
+  本服务在内存中维护 ``OrderOverlay`` 叠加字段，并通过本服务查询返回带叠加
+  的不可变 ``PurchaseOrder`` 视图；不改写上游内部状态。
+- 修改后驳回：本服务先拒绝当前新审批，再调用 T-308 ``order_service.reject_po``
+  同步基础状态为 rejected 并尝试释放意图；若驳回人对原审批链无节点授权，
+  该同步失败，基础状态仍为 pending_approval（已知缺口）。
+- 已知上游缺口（需授权修改 T-308，本任务不改已验收文件；由
+  ``tests/supply/erp/test_upstream_gaps.py`` 显式固定当前行为）：
+  1. 修改后新审批未注册到 T-308 控制面守卫映射：修改后取消再批准的
+     ``new_approval_id`` 经 ``service.control.execute(...)`` 可绕过守卫写入；
+  2. 修改后旧审批仍为 APPROVED 且基础 PO 仍为 pending_approval：经
+     ``service.control.execute(old_approval_id, ...)`` 或
+     ``order_service.execute_approved(po_id, ...)`` 可按旧数量写入；
+  3. 基础 PO 未同步为 failed：failed 单可经上述两个入口再次写入；
+  4. 修改重审成功后基础 PO 仍为 pending_approval、erp_receipt 为空、
+     order_service.erp_writes 为 0：上游 ``order_service.cancel_po`` 可成功
+     取消并释放意图，同 SKU/观察日/范围的新键草稿可再创建（违反 Q-053 与
+     ACC-025 意图绑定），本服务视图与上游快照分叉。
 """
 
 from __future__ import annotations
@@ -401,12 +422,26 @@ class ErpPurchaseService:
             )
             if overlay is not None and overlay.approval_id != base.approval_id:
                 self._order_service.control.reject(current_approval_id, actor)
+                try:
+                    # 用 T-308 公开 reject_po 同步基础状态为 rejected 并释放意图；
+                    # 该接口会驳回基础 PO 原审批引用（历史审批），属于公开接口的
+                    # 副作用，T-308 提供按当前审批同步的接口前须保留。
+                    synced = self._order_service.reject_po(po_id, actor)
+                except PermissionDenied:
+                    # 原审批链不包含当前驳回人的节点授权时，公开接口无法完成
+                    # 基础状态同步，保留 pending；缺口由模块说明与测试显式固定。
+                    self._store_overlay_locked(
+                        base,
+                        approval_id=current_approval_id,
+                        status=PoStatus.REJECTED,
+                    )
+                    return self._view_locked(base)
                 self._store_overlay_locked(
                     base,
                     approval_id=current_approval_id,
-                    status=PoStatus.REJECTED,
+                    status=synced.status,
                 )
-                return self._view_locked(base)
+                return self._view_locked(synced)
             updated = self._order_service.reject_po(po_id, actor)
             if overlay is not None:
                 self._store_overlay_locked(

@@ -280,9 +280,11 @@ def test_q177_module_uses_only_guarded_entries_and_no_private_attribute_access()
         "私有属性",
         "复核清单",
         "OrderInputError",
+        "已知缺口",
+        "order_service.reject_po",
     ):
         assert needle in docstring, f"模块说明缺少 Q-177 接入约束关键词：{needle}"
     assert len(erp_module.REVIEW_CHECKLIST) >= 5
     joined_checklist = "\n".join(erp_module.REVIEW_CHECKLIST)
-    for needle in ("取消", "在途", "重复绑定", "唯一回执", "已执行"):
+    for needle in ("取消", "在途", "重复绑定", "唯一回执", "已执行", "已知缺口"):
         assert needle in joined_checklist
