@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import replace
 from decimal import Decimal
 from types import MappingProxyType
 
@@ -202,7 +203,7 @@ def _invoke_category(func: ToolCallable, request: RouteRequest) -> object:
     node = params["node"] if "node" in params else (request.keyword or None)
     return func(
         node=node,
-        **_pick(params, ("depth", "data_path")),
+        **_pick(params, ("depth",)),
     )
 
 
@@ -212,7 +213,7 @@ def _invoke_competitor(func: ToolCallable, request: RouteRequest) -> object:
     return func(
         keyword=request.keyword,
         site=site,
-        **_pick(params, ("asins", "data_path")),
+        **_pick(params, ("asins",)),
     )
 
 
@@ -229,8 +230,6 @@ def _invoke_review(func: ToolCallable, request: RouteRequest) -> object:
             params,
             (
                 "max_reviews",
-                "reviews_path",
-                "simulated_path",
                 "allow_simulated_fallback",
             ),
         ),
@@ -250,7 +249,7 @@ def _invoke_keyword(func: ToolCallable, request: RouteRequest) -> object:
         site=site,
         **_pick(
             params,
-            ("max_keywords", "suggestions_path", "preset_path"),
+            ("max_keywords",),
         ),
     )
 
@@ -314,7 +313,7 @@ def _invoke_supplier(func: ToolCallable, request: RouteRequest) -> object:
     )
     kwargs = _pick(
         params,
-        ("moq", "platform", "suppliers_path"),
+        ("moq", "platform"),
     )
     if "price_range" in params:
         kwargs["price_range"] = _coerce_price_range(params["price_range"])
@@ -567,6 +566,15 @@ def route_request(
     """
     req = _coerce_request(request, raw_input)
     intent = _intent_text(req.intent)
+    # 仅由受信任的工具注入选择离线样本。
+    blocked = {"data_path", "reviews_path", "simulated_path", "suppliers_path",
+               "suggestions_path", "preset_path"}
+    if blocked.intersection(req.additional_params):
+        clean = {k: v for k, v in req.additional_params.items() if k not in blocked}
+        return _degrade(
+            replace(req, additional_params=clean), intent,
+            TOOL_FAILURE_MARKER.format(intent=intent), llm, timeout,
+        )
     registry = _resolve_tools(tools)
 
     if intent == FULL_PIPELINE_INTENT:
