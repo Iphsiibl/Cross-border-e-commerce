@@ -270,7 +270,7 @@ tasks:
       完成标准：全部关联 ACC 通过。按 selection_score_v1.0 从原始指标得到 73.5、B、go，核对各分段端点、样本下限和并发一致性，六组边界等级和动作逐一匹配，缺维度或越界不出有效总分。
   T-208:
     title: 路由单工具查询
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 两轮独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 31dd17c，含 29d5320 实现与 708101a 修复）；未推送远端、未标 DONE。
       python -m pytest -q tests/research/tools，49 项通过。合并后 python -m pytest -q tests/research 1006 项通过，python -m pytest -q 全仓 3453 项通过。
@@ -290,7 +290,7 @@ tasks:
       完成标准：全部关联 ACC 通过。九类工具意图分别只调用目标工具，失败及未知映射回退问答并标明原因。
   T-209:
     title: 编排九阶段调研并生成报告
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 667cf42，含 d9f7bf0 实现）；未推送远端、未标 DONE。
       python -m pytest -q tests/research/pipeline，43 项通过。合并后 python -m pytest -q tests/research 1006 项通过，python -m pytest -q 全仓 3453 项通过。
@@ -489,7 +489,7 @@ tasks:
       完成标准：全部关联 ACC 通过。4800 元建议转单后仍待采购经理批准，未批 ERP 写入为零。五次并发仅一个 PO，供应商不一致且未复核时拒绝。
   T-309:
     title: 执行获批采购并核对模拟回执
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 8498ee0，含 b59c799 实现、63a54c6 返工与 3840621 缺口补齐）；未推送远端、未标 DONE。
       python -m pytest -q tests/supply/erp，57 项通过。合并后 python -m pytest -q tests/supply 777 项通过，python -m pytest -q 全仓 3510 项通过。
