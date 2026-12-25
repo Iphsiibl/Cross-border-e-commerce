@@ -25,7 +25,7 @@ from research.config import ConfigError
 
 from .commands import dispatch, is_command
 from .samples import SCENARIO_IDS, InterfaceInputError, validate_scenario
-from .service import ResearchOutcome, ResearchService
+from .service import SAMPLE_NOTICE, SESSION_NOTICE, ResearchOutcome, ResearchService
 from .session import SessionStore
 
 #: 交互提示语。
@@ -82,8 +82,8 @@ def _print_stage(out: TextIO, event: Any) -> None:
 
 def _print_outcome(out: TextIO, outcome: ResearchOutcome) -> None:
     """输出调研结果：阶段状态已随事件实时打印，此处只输出降级说明与报告。"""
-    if outcome.degradation_reason:
-        print(f"降级说明：{outcome.degradation_reason}", file=out)
+    if outcome.notice:
+        print(outcome.notice, file=out)
     print(outcome.text, file=out)
 
 
@@ -124,6 +124,7 @@ def run_cli(
     session.scenario = scenario
 
     print("选品调研 CLI（FR-017）", file=out)
+    print(SESSION_NOTICE, SAMPLE_NOTICE, file=out)
     print(active_service.config.render(), file=out)
 
     interactive = False

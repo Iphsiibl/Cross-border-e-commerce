@@ -19,7 +19,7 @@ from html import escape
 import re
 
 from .samples import SCENARIO_IDS, SCENARIO_LABELS
-from .service import StageView
+from .service import SAMPLE_NOTICE, SESSION_NOTICE, StageView
 from .session import ChatMessage
 
 #: 九阶段在页面上的初始状态（尚未开始）。
@@ -32,6 +32,8 @@ _PLACEHOLDER_NAMES: tuple[str, ...] = (
     "__STAGE_ROWS__",
     "__MESSAGES__",
     "__REPORT__",
+    "__NOTICE__",
+    "__CONTEXT__",
     "__CSRF_TOKEN__",
 )
 
@@ -71,7 +73,7 @@ _PAGE = """<!DOCTYPE html>
 __CONFIG_ROWS__
     </dl>
     <h2>离线场景</h2>
-    <p class="hint">场景由服务端声明并固定离线样本，客户端不能指定文件路径。</p>
+    <p class="hint">__CONTEXT__</p>
     <label class="scenario-label" for="scenario">选择场景</label>
     <select id="scenario" name="scenario">
 __SCENARIO_OPTIONS__
@@ -94,7 +96,7 @@ __MESSAGES__
       <button type="submit" id="send">开始调研</button>
     </form>
     <p class="error" id="error" role="alert" hidden></p>
-    <p class="notice" id="notice" hidden></p>
+    <p class="notice" id="notice" role="status">__NOTICE__</p>
   </section>
   <section class="panel wide" aria-label="调研报告">
     <h2>调研报告</h2>
@@ -182,6 +184,7 @@ def render_page(
     csrf_token: str,
     scenario: str = "default",
     report: str = "",
+    notice: str = "",
 ) -> str:
     """渲染首页；所有动态值均已转义。"""
     return _render_template(
@@ -192,6 +195,8 @@ def render_page(
             "__STAGE_ROWS__": _stage_rows(stages),
             "__MESSAGES__": _message_rows(messages),
             "__REPORT__": _escape(report),
+            "__NOTICE__": _escape(notice),
+            "__CONTEXT__": _escape(SESSION_NOTICE + SAMPLE_NOTICE),
             "__CSRF_TOKEN__": _escape(csrf_token),
         },
     )

@@ -294,6 +294,7 @@ class _Handler(BaseHTTPRequestHandler):
             stages=session.last_outcome.stages if session.last_outcome else (),
             csrf_token=session.csrf_token,
             scenario=session.scenario,
+            notice=session.last_outcome.notice if session.last_outcome else "",
             report=(
                 session.last_outcome.text
                 if session.last_outcome is not None and session.last_outcome.kind == "research"
@@ -374,7 +375,7 @@ class _Handler(BaseHTTPRequestHandler):
             return
 
         try:
-            context.store.record(session.session_id, keyword, outcome)
+            context.store.record(session.session_id, keyword, outcome, scenario=scenario)
         except Exception:  # noqa: BLE001 - 会话记录失败不影响已生成的报告
             pass
         write_frame("done", outcome.to_dict())

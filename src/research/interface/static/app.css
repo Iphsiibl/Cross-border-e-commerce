@@ -256,3 +256,21 @@ input[type="text"] {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
+
+
+.composer input,
+.panel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.composer button {
+  white-space: nowrap;
+}
+
+@media (max-width: 660px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 12px;
+  }
+}

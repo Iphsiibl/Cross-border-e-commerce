@@ -7,8 +7,8 @@
 - **意图路由复用 T-208**：把请求交给 ``research.tools.route_request``，并把
   T-209 的九阶段管线作为 ``pipeline`` 注入入口，因此单工具查询、完整调研与
   通用问答的分流、路径键拦截与降级标记都沿用已验收的路由契约；
-- **意图识别**：配置了模型时用 T-202 的 ``classify_intent``；未配置模型时按
-  FR-017「输入问题 / 关键词」的口径在界面层降级判定：以问号结尾视为问题
+- **意图识别**：注入模型调用时用 T-202 的 ``classify_intent``；未接入模型时按
+  FR-017「输入问题 / 关键词」的口径在界面层降级判定：含问号视为问题
   （通用问答），其余视为关键词（完整调研）。该降级不冒充模型判断，结果中
   会标注降级原因；
 - **阶段事件复用 T-209**：只转发 ``PipelineEvent``，页面与 CLI 不自行重算
@@ -44,7 +44,12 @@ KIND_TOOL = "tool"
 KIND_ANSWER = "answer"
 
 #: 未配置模型时的界面层降级原因。
-OFFLINE_ROUTING_REASON = "未配置模型服务，按 FR-017 输入口径判定为完整调研"
+SESSION_NOTICE = "会话仅保存在本机内存，重启失效。"
+SAMPLE_NOTICE = (
+    "固定离线样例取自包内授权数据。默认算例假设售价 40 美元、成本 12 美元，"
+    "非真实报价。仅有 5 件具名商品，未达到竞争评分所需的 20 件，不提供总分和等级。"
+)
+OFFLINE_ROUTING_REASON = "未接入模型服务，按离线规则将关键词用于完整调研。"
 
 _QUESTION_MARKS = ("？", "?")
 
@@ -83,6 +88,16 @@ class ResearchOutcome:
     language: str
     report_format: str | None = None
     termination: Mapping[str, Any] | None = None
+    routing_degradation_reason: str | None = None
+
+    @property
+    def notice(self) -> str:
+        parts = []
+        if self.routing_degradation_reason:
+            parts.append(f"路由降级说明：{self.routing_degradation_reason}")
+        if self.kind == KIND_RESEARCH and self.degraded:
+            parts.append("报告生成降级，已展示各阶段 JSON 汇总。")
+        return " ".join(parts)
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -90,6 +105,10 @@ class ResearchOutcome:
             "text": self.text,
             "stages": [stage.to_dict() for stage in self.stages],
             "degraded": self.degraded,
+            "routing_degraded": bool(self.routing_degradation_reason),
+            "routing_degradation_reason": self.routing_degradation_reason,
+            "report_degraded": self.degraded if self.kind == KIND_RESEARCH else None,
+            "notice": self.notice,
             "degradation_reason": self.degradation_reason,
             "keyword": self.keyword,
             "site": self.site,
@@ -192,7 +211,7 @@ class ResearchService:
                 marketplace=self._config.site,
                 additional_params={},
                 degraded=True,
-                degradation_reason="未配置模型服务，按 FR-017 输入口径判定为通用问答",
+                degradation_reason="未接入模型服务，按离线规则将含问号的输入转为通用问答。",
             )
         return IntentResult(
             intent=Intent.FULL_PIPELINE,
@@ -229,6 +248,7 @@ class ResearchService:
             result = run_research_pipeline(
                 pipeline_keyword,
                 marketplace,
+                config=self._config,
                 sample=sample,
                 tools=tools,
                 language=language,
@@ -258,6 +278,9 @@ class ResearchService:
         except Exception:  # noqa: BLE001 - 内部异常只给可读文案
             raise InterfaceInputError("调研执行失败，请稍后重试或转人工处理") from None
 
+        routing_reason = readable_reason(
+            route_result.degradation_reason or intent_result.degradation_reason
+        )
         result = holder.get("result")
         if route_result.route is RouteKind.FULL_PIPELINE and result is not None:
             termination = (
@@ -268,7 +291,8 @@ class ResearchService:
                 text=result.report,
                 stages=_stage_views(result),
                 degraded=result.degraded,
-                degradation_reason=readable_reason(route_result.degradation_reason),
+                routing_degradation_reason=routing_reason,
+                degradation_reason="报告生成降级" if result.degraded else None,
                 keyword=result.keyword,
                 site=result.site,
                 language=result.language,
@@ -295,9 +319,8 @@ class ResearchService:
             text=route_result.text or "问答服务暂不可用",
             stages=(),
             degraded=route_result.degraded or intent_result.degraded,
-            degradation_reason=readable_reason(
-                route_result.degradation_reason or intent_result.degradation_reason
-            ),
+            degradation_reason=routing_reason,
+            routing_degradation_reason=routing_reason,
             keyword=route_result.keyword,
             site=route_result.marketplace,
             language="zh",

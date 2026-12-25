@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import secrets
 import threading
 from typing import Any
@@ -91,10 +91,12 @@ class SessionStore:
             session = self._sessions.get(session_id)
             if session is not None:
                 self._sessions.move_to_end(session_id)
-            return session
+                return replace(session, messages=session.messages.copy())
+            return None
 
     def record(
-        self, session_id: str, user_text: str, outcome: ResearchOutcome
+        self, session_id: str, user_text: str, outcome: ResearchOutcome,
+        *, scenario: str | None = None,
     ) -> SessionState | None:
         """记录一次交互（用户输入与助手结果）。"""
         with self._lock:
@@ -109,6 +111,8 @@ class SessionStore:
                     role=ROLE_ASSISTANT, text=outcome.text, kind=outcome.kind
                 )
             )
+            if scenario is not None:
+                session.scenario = scenario
             session.last_outcome = outcome
             self._sessions.move_to_end(session_id)
             return session

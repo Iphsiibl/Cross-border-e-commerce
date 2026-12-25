@@ -107,7 +107,7 @@
     }
     if (eventName === "done") {
       report.textContent = payload.text || "";
-      showNotice(payload.degradation_reason ? "降级说明：" + payload.degradation_reason : "");
+      showNotice(payload.notice || "");
       appendMessage("assistant", payload.text || "");
       return;
     }
@@ -165,6 +165,8 @@
 
   function submitResearch(text) {
     clearError();
+    showNotice("");
+    report.textContent = "";
     resetStages();
     appendMessage("user", text);
     sendButton.disabled = true;
