@@ -55,16 +55,25 @@ T-308 受控入口；经本服务 ``execute`` 的对应请求均按执行层视�
   ``control.execute(old_approval_id, actor, erp_writer=...)`` 或
   ``order_service.execute_approved(po_id, actor, erp_writer=...)``，可按旧
   数量写入 ERP（本服务入口走当前新审批，不执行旧审批）。
-- 缺口 C（failed 重试绕过）：ERP 明确拒绝后本服务视图为 failed，但 T-308
-  基础 PO 仍为 pending_approval、原审批仍为 APPROVED。复现：失败后经
-  ``control.execute(old_approval_id, ...)`` 或
+- 缺口 C（failed 重试绕过与上游释放意图）：ERP 明确拒绝后本服务视图为
+  failed，但 T-308 基础 PO 仍为 pending_approval、原审批仍为 APPROVED。
+  复现一：失败后经 ``control.execute(old_approval_id, ...)`` 或
   ``order_service.execute_approved(po_id, ...)`` 再次写入并置基础 PO 为
-  confirmed，本服务视图仍为 failed（本服务重复调用复用拒绝回执并记 duplicate）。
-- 缺口 D（修改后确认单上游状态分叉）：修改重审并成功写入后，本服务视图为
-  confirmed，但 ``order_service.get`` 仍为 pending_approval、erp_receipt 为
-  空、``order_service.erp_writes`` 为 0。复现：修改→提交并批准→执行成功后
-  直接 ``order_service.cancel_po`` 可成功取消并释放采购意图，同 SKU/观察日/
-  范围的新键草稿可再创建，违反 Q-053 与 ACC-025 的意图绑定。
+  confirmed，本服务视图仍为 failed（本服务重复调用复用拒绝回执并记
+  duplicate）。复现二：失败后直接调用上游 ``order_service.cancel_po`` 或
+  ``order_service.reject_po``，均可把基础 PO 置 cancelled/rejected 并释放
+  采购意图（``intent_released=True``），同 SKU/观察日/范围的新键草稿可再
+  创建，而执行层视图仍为 failed（违反 Q-053 与 ACC-214 的 failed 终态不得
+  释放意图；本服务入口 ``execution.cancel/reject/release_intent`` 已拦截）。
+- 缺口 D（修改后确认单上游状态分叉与释放意图）：修改重审并成功写入后，本
+  服务视图为 confirmed，但 ``order_service.get`` 仍为 pending_approval、
+  erp_receipt 为空、``order_service.erp_writes`` 为 0。复现一：修改→提交并
+  批准→执行成功后直接 ``order_service.cancel_po`` 可成功取消并释放采购意图，
+  同 SKU/观察日/范围的新键草稿可再创建。复现二：直接
+  ``order_service.reject_po`` 同样可驳回基础（历史旧审批）并释放意图、创建
+  同意图新键草稿（T-309 新审批保持 EXECUTED），执行层视图仍为 confirmed。
+  均违反 Q-053 与 ACC-025 的意图绑定；本服务入口 ``execution.cancel/reject``
+  按视图状态拦截。
 - 缺口 E（修改后驳回跨链同步）：修改后驳回同步依赖驳回人对原审批链也有
   节点授权。复现：低额原审批修改为高额多审后由财务/负责人驳回，
   ``order_service.reject_po`` 抛 PermissionDenied，基础状态保持
@@ -111,11 +120,12 @@ REVIEW_CHECKLIST: tuple[str, ...] = (
     "本服务入口对取消、修改后取消再批准与 failed 重试先拦截或复用回执",
     "同键并发只有一条成功 erp_write 与唯一回执，其余重复调用各留一条 duplicate",
     "ERP 明确拒绝在本服务视图记 failed 并保留审批与拒绝回执；T-308 基础状态"
-    "同步缺口与上游 cancel 分叉见模块说明；拒绝与回执不明均不标已执行",
+    "同步缺口、failed 单上游 cancel_po/reject_po 释放意图缺口与拒绝/回执不明"
+    "均不标已执行的规则见模块说明",
     "修改后驳回经 order_service.reject_po 同步 rejected 并释放意图；原审批链"
     "无节点授权时基础状态仍 pending（已知缺口）",
     "成功后不释放采购意图；保留原键、草稿、PO 与回执关联，核对全程账本；"
-    "修改后确认单的上游状态同步缺口已列明待授权修改 T-308",
+    "修改后确认单的上游 cancel_po/reject_po 释放意图与状态同步缺口已列明待授权修改 T-308",
 )
 
 __all__ = [

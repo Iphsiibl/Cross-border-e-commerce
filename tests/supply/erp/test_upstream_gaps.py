@@ -196,6 +196,91 @@ def test_modified_confirmed_upstream_cancel_succeeds_and_releases_intent_gap():
     assert created.draft.draft_id != draft.draft_id
 
 
+def test_modified_confirmed_upstream_reject_po_releases_intent_gap():
+    """已知缺口 D：修改后确认单经上游 reject_po 仍可释放意图并新建草稿。"""
+    order_service, execution, erp = build_stack()
+    draft, po = make_approved_single_po(order_service, execution, key="K1")
+    modified = execution.modify_po(po.po_id, PLANNER, quantity=300)
+    new_approval_id = modified.approval_id
+    execution.submit(po.po_id, PLANNER)
+    execution.approve(po.po_id, PM_ALICE)
+    receipt = execution.execute(po.po_id, PLANNER)
+    assert receipt.status == "confirmed"
+    assert execution.get(po.po_id, identity=PLANNER).status is PoStatus.CONFIRMED
+    control = execution.control
+    assert control.get_approval(new_approval_id).state is ApprovalState.EXECUTED
+    assert control.get_approval(po.approval_id).state is ApprovalState.APPROVED
+    assert order_service.get(po.po_id, identity=PLANNER).status is (
+        PoStatus.PENDING_APPROVAL
+    )
+    assert order_service.release_intent(po.po_id, PLANNER).released is False
+
+    # 缺口 D：上游 reject_po 驳回基础历史旧审批并释放意图。
+    rejected_base = order_service.reject_po(po.po_id, PM_ALICE)
+
+    assert rejected_base.status is PoStatus.REJECTED
+    assert rejected_base.intent_released is True
+    assert control.get_approval(po.approval_id).state is ApprovalState.REJECTED
+    assert control.get_approval(new_approval_id).state is ApprovalState.EXECUTED
+    base = order_service.get(po.po_id, identity=PLANNER)
+    assert base.status is PoStatus.REJECTED
+    assert base.intent_released is True
+    view = execution.get(po.po_id, identity=PLANNER)
+    assert view.status is PoStatus.CONFIRMED
+    assert view.erp_receipt == receipt
+    assert len(erp.records) == 1
+
+    created = _submit_new_key(order_service, key="K2")
+    assert created.status is SubmitStatus.CREATED
+    assert created.draft.draft_id != draft.draft_id
+
+
+@pytest.mark.parametrize("upstream_action", ["cancel_po", "reject_po"])
+def test_failed_po_upstream_release_intent_gap(upstream_action):
+    """已知缺口 C：failed 单经上游 cancel_po/reject_po 可释放意图并新建草稿。"""
+    order_service, execution, erp = build_stack()
+    draft, po = make_approved_single_po(order_service, execution, key="K1")
+    erp.fail_next(FAULT_REJECT, key="K1", message="模拟 ERP 明确拒绝")
+    rejected = execution.execute(po.po_id, PLANNER)
+    assert rejected.status == "rejected"
+    assert execution.get(po.po_id, identity=PLANNER).status is PoStatus.FAILED
+    control = execution.control
+    assert control.get_approval(po.approval_id).state is ApprovalState.APPROVED
+    assert order_service.get(po.po_id, identity=PLANNER).status is (
+        PoStatus.PENDING_APPROVAL
+    )
+    assert order_service.release_intent(po.po_id, PLANNER).released is False
+    assert erp.records == ()
+
+    # 本服务入口按 failed 视图拦截取消/驳回。
+    with pytest.raises(OrderStateError):
+        execution.cancel(po.po_id, PLANNER)
+    with pytest.raises(OrderStateError):
+        execution.reject(po.po_id, PM_ALICE)
+
+    if upstream_action == "cancel_po":
+        upstream = order_service.cancel_po(po.po_id, PLANNER, reason="复核缺口 C")
+        expected_status = PoStatus.CANCELLED
+    else:
+        upstream = order_service.reject_po(po.po_id, PM_ALICE)
+        expected_status = PoStatus.REJECTED
+
+    assert upstream.status is expected_status
+    assert upstream.intent_released is True
+    base = order_service.get(po.po_id, identity=PLANNER)
+    assert base.status is expected_status
+    assert base.intent_released is True
+    view = execution.get(po.po_id, identity=PLANNER)
+    assert view.status is PoStatus.FAILED
+    assert view.erp_receipt is rejected
+    assert view.intent_released is True
+    assert erp.records == ()
+
+    created = _submit_new_key(order_service, key="K2")
+    assert created.status is SubmitStatus.CREATED
+    assert created.draft.draft_id != draft.draft_id
+
+
 def test_modified_cancelled_reapproved_new_approval_can_bypass_guard_gap():
     """已知缺口 A：修改后取消再批准的新审批经 control.execute 可写入。"""
     order_service, execution, erp = build_stack()

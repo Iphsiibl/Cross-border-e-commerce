@@ -32,11 +32,16 @@
   2. 修改后旧审批仍为 APPROVED 且基础 PO 仍为 pending_approval：经
      ``service.control.execute(old_approval_id, ...)`` 或
      ``order_service.execute_approved(po_id, ...)`` 可按旧数量写入；
-  3. 基础 PO 未同步为 failed：failed 单可经上述两个入口再次写入；
+  3. 基础 PO 未同步为 failed：failed 单可经上述两个入口再次写入；且上游
+     ``order_service.cancel_po`` / ``order_service.reject_po`` 均可将基础 PO
+     置 cancelled/rejected 并释放意图、允许同意图新键草稿创建，执行层视图
+     仍为 failed（违反 Q-053 与 ACC-214；本服务 cancel/reject/release_intent
+     入口按视图拦截）；
   4. 修改重审成功后基础 PO 仍为 pending_approval、erp_receipt 为空、
-     order_service.erp_writes 为 0：上游 ``order_service.cancel_po`` 可成功
-     取消并释放意图，同 SKU/观察日/范围的新键草稿可再创建（违反 Q-053 与
-     ACC-025 意图绑定），本服务视图与上游快照分叉。
+     order_service.erp_writes 为 0：上游 ``order_service.cancel_po`` 或
+     ``order_service.reject_po`` 均可取消/驳回基础并释放意图、创建同意图新键
+     草稿（违反 Q-053 与 ACC-025 意图绑定），本服务视图仍为 confirmed 与
+     上游快照分叉（本服务 cancel/reject 入口按视图拦截）。
 """
 
 from __future__ import annotations

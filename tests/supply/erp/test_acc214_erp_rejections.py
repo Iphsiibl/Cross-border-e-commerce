@@ -105,7 +105,10 @@ def test_acc214_supplier_not_in_master_gives_rejected_receipt_and_failed_po():
     assert erp.records == ()
     assert control.get_approval(po.approval_id).state is ApprovalState.APPROVED
 
-    # failed 为终态：不能取消、修改或释放意图，也不得再写 ERP。
+    # 本服务执行层视图与入口按 failed 终态语义处理：execution.cancel/modify
+    # 被拦截、order_service.release_intent 不释放、本服务不再写 ERP；上游
+    # order_service.cancel_po/reject_po 与两个受控写入入口仍可绕过基础状态，
+    # 见 tests/supply/erp/test_upstream_gaps.py 的显式缺口固定。
     with pytest.raises(OrderStateError):
         execution.cancel(po.po_id, PLANNER)
     with pytest.raises(OrderStateError):
