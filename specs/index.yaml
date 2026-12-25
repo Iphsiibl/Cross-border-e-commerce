@@ -762,3 +762,45 @@ tasks:
       python -m pytest -q tests/platform
       python -m pytest -q
       完成标准：全部关联 ACC 通过。管理员可创建、停用账号并绑定角色与具体店仓，账号与授权持久化且重启后仍可用原口令登录；管理员不含财务权限、财务不含管理权限，多角色账号按各角色分别判定；查看者只读已授权对象；店仓按双方显式授权交集过滤，店铺级授权不覆盖其下仓库；越权请求在受保护路由返回 HTTP 403 且不返回内容与汇总数；撤销授权或停用账号后旧页面刷新不可读且不依赖重新登录；每次授权变动写入含操作者、时间、对象编号、动作、版本、成功或拒绝与原因的审计事件，审计不含口令、密钥、客诉原文与堆栈；并发授权变更只生效一次，授权与审计原子提交，审计失败时授权回退。共享串行点：迁移序列、依赖清单与锁文件、settings 与 urls 接线在 T-602 交付后继承，本任务独占其后的变更。全仓回归通过，V1.0 既有 FR、ACC、测试与证据未被改动。
+  T-604:
+    title: 交付工作台入口与演示身份切换
+    status: TODO
+    accepts: [ACC-544, ACC-545, ACC-546, ACC-547, ACC-548, ACC-549, ACC-550, ACC-551]
+    depends_on: [T-603]
+    write_scope:
+      - apps/platform/accounts
+      - apps/platform/config
+      - apps/platform/web
+      - apps/platform/workbench
+      - apps/platform/requirements.txt
+      - apps/platform/requirements.lock.txt
+      - apps/platform/requirements-dev.txt
+      - apps/platform/requirements-dev.lock.txt
+      - tests/platform
+    questions: [Q-013, Q-027, Q-038, Q-045, Q-232, Q-234, Q-235, Q-236]
+    verify: |-
+      python -m pytest -q tests/platform
+      python -m pytest -q
+      完成标准：全部关联 ACC 通过。无已保存记录的演示工作区中，最近复算与待补数据区显示明确空状态与手工录入入口，演示区可载入合成样例但不生成记录；切换范围后旧详情、旧列表与旧汇总数立即清除，旧范围直链被服务端拒绝且不返回内容与汇总数；失败原因区只显示可读原因，无失败时显示空状态；本地通知只在本机呈现，不调用外部通道，未读不算送达，可定位到记录；演示区提供内置受限测试身份，账号标识与真实管理员账号不同、凭据不共享，越出演示范围访问被拒；切换身份后服务端会话与审计仍记录实际操作者、切换前当前角色与切换动作，产生的记录标注演示来源；平台不提供把演示身份操作转为真实审批的入口或状态；并发切换身份不互相覆盖会话，客户端自报角色或工作区编号不生效。断网复跑全流程并确认无外部请求。共享串行点：本任务在 T-603 之上交付工作台模块、迁移序列、依赖清单与锁文件、settings 与 urls 接线，T-605 继承后如需变更先向协调者登记。全仓回归通过，V1.0 既有 FR、ACC、测试与证据未被改动。
+  T-605:
+    title: 交付单笔利润桥手录、保存、修订、审计与重启后查询
+    status: TODO
+    accepts: [ACC-552, ACC-553, ACC-554, ACC-555, ACC-556, ACC-557, ACC-558, ACC-559, ACC-560, ACC-561]
+    depends_on: [T-603, T-604]
+    write_scope:
+      - apps/platform/accounts
+      - apps/platform/audit
+      - apps/platform/config
+      - apps/platform/records
+      - apps/platform/web
+      - apps/platform/workbench
+      - apps/platform/requirements.txt
+      - apps/platform/requirements.lock.txt
+      - apps/platform/requirements-dev.txt
+      - apps/platform/requirements-dev.lock.txt
+      - tests/platform
+    questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-237, Q-238]
+    verify: |-
+      python -m pytest -q tests/platform
+      python -m pytest -q
+      完成标准：全部关联 ACC 通过。演示区手工输入样例 A 的 O1 与历史汇率（DEMO-FX、FX1、2026-11-10、1 USD = 7 CNY），预览净销售 850.00、贡献利润 300.00 USD、贡献率 35.29% 且与 CLI 同输入同结果，预览不产生记录；明确保存才生成含记录号、工作区、店铺、订单号、SKU、观察日、原始输入、规则版本、来源、结果、缺项与前版引用的持久记录，重启并重新登录后查到同一订单与相同结果，未保存的订单查不到；历史与审计按店铺、订单号、日期和状态过滤，先授权过滤再计数，可查看输入版本、结果、操作者与事件；保存与审计同事务原子提交，审计失败时保存一并回退且界面不报成功，审计不含口令、密钥、客诉原文与堆栈；清空汇率来源后复算列明缺项且利润不可用，保存待补记录后补齐再算生成新版本，两个版本均可回看且原版不被覆盖；修订生成后继版本并保留旧版，两个窗口同版本并发修订只接受一次更新，另一方收到冲突与重读入口；模拟写入失败时界面不报成功且不返回记录编号；查看者可读已授权记录但保存被拒并返回 HTTP 403；保存后工作台的最近复算、待补数据与失败原因三处列表接到已保存记录，切换范围后只显示当前范围。复用 V1.0 的 FR-042～045 与 T-103 利润桥，V1.0 的 src 与 tests 及其契约不得修改，复用只经 apps/platform 下的薄适配完成并由契约测试锁定同输入同结果。共享串行点：迁移序列、依赖清单与锁文件、settings 与 urls 接线在 T-604 交付后继承，本任务独占其后的变更。全仓回归通过，V1.0 既有 FR、ACC、测试与证据未被改动。
