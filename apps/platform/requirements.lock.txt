@@ -1,0 +1,11 @@
+# 本机平台运行时依赖锁定版本。
+# 由本树虚拟环境 python -m pip freeze 逐条核对生成，容器镜像按本文件安装。
+Django==5.2.20
+asgiref==3.14.0
+sqlparse==0.6.1
+tzdata==2026.6
+gunicorn==23.0.0
+packaging==26.4
+psycopg==3.3.11
+psycopg-binary==3.3.11
+whitenoise==6.12.0

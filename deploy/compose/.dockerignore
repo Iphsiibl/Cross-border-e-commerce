@@ -1,0 +1,16 @@
+# 构建上下文是仓库根目录，这里排除与镜像无关的本机目录。
+# 与仓库根目录的 .dockerignore 无关：根目录不在本任务写入范围内。
+.git
+.venv
+.local
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.pytest_cache
+**/dist
+docs
+specs
+src
+tests
+scripts
+.github

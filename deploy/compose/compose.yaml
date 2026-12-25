@@ -1,0 +1,72 @@
+# 本机平台一键启动编排。
+#
+# 使用方式（项目名固定 m1-t601，端口只绑定回环地址）：
+#   docker compose -p m1-t601 -f deploy/compose/compose.yaml up -d --build
+#   docker compose -p m1-t601 -f deploy/compose/compose.yaml logs -f app
+#   docker compose -p m1-t601 -f deploy/compose/compose.yaml down
+#
+# 容器名、网络名与卷名都由 Compose 按项目名生成，本文件不写死任何固定名称。
+# 不挂载工作树之外的目录，不使用外部卷。
+# 宿主机端口只绑定 127.0.0.1：外部主机地址连不上本机实例。
+# 网络不使用 internal（原因见文件末尾说明）；「无外网也能完成全程」由应用行为保证，
+# 证据见 tests/platform/test_acc526_offline.py 与交付说明中的隔离网络复跑记录。
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: ${PLATFORM_DB_NAME:-platform}
+      POSTGRES_USER: ${PLATFORM_DB_USER:-platform}
+      POSTGRES_PASSWORD: ${PLATFORM_DB_PASSWORD:?请在 deploy/compose/.env 设置 PLATFORM_DB_PASSWORD}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8"
+    ports:
+      - "127.0.0.1:${PLATFORM_DB_PORT:-5433}:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U ${PLATFORM_DB_USER:-platform} -d ${PLATFORM_DB_NAME:-platform}
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - platform
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ../..
+      dockerfile: deploy/compose/Dockerfile
+    environment:
+      PLATFORM_DB_ENGINE: postgresql
+      PLATFORM_DB_HOST: db
+      PLATFORM_DB_PORT: "5432"
+      PLATFORM_DB_NAME: ${PLATFORM_DB_NAME:-platform}
+      PLATFORM_DB_USER: ${PLATFORM_DB_USER:-platform}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?请在 deploy/compose/.env 设置 PLATFORM_DB_PASSWORD}
+      PLATFORM_SECRET_KEY: ${PLATFORM_SECRET_KEY:?请在 deploy/compose/.env 设置 PLATFORM_SECRET_KEY}
+      PLATFORM_ALLOWED_HOSTS: ${PLATFORM_ALLOWED_HOSTS:-127.0.0.1,localhost,[::1]}
+      PLATFORM_DEBUG: "0"
+      PLATFORM_MODEL_ENABLED: "0"
+      PLATFORM_THIRD_PARTY_LOGIN_ENABLED: "0"
+      PLATFORM_SECURE_COOKIES: "0"
+    ports:
+      - "127.0.0.1:${PLATFORM_APP_PORT:-8001}:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - platform
+    restart: unless-stopped
+
+networks:
+  platform:
+    # 注意：不使用 internal: true。实测 Docker 不会为 internal 网络上的容器
+    # 建立端口映射（NetworkSettings.Ports 为空），发布到 127.0.0.1 的端口将不可用。
+    # 「无外网」由应用行为保证：首次创建与登录全过程不发起任何外部连接，
+    # 证据见交付说明中的隔离网络复跑记录与 tests/platform/test_acc526_offline.py。
+    driver: bridge
+
+volumes:
+  db-data:

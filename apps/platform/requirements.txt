@@ -1,0 +1,6 @@
+# 本机平台运行时依赖。安装：python -m pip install -r apps/platform/requirements.txt
+# 锁定版本见 requirements.lock.txt（由 pip freeze 生成并逐条核对）。
+Django>=5.2,<5.3
+gunicorn>=23,<24
+psycopg[binary]>=3.2,<4
+whitenoise>=6.7,<7

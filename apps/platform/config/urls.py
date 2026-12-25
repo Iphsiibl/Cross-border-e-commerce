@@ -1,0 +1,13 @@
+"""根路由：API 与同源单页应用。"""
+
+from __future__ import annotations
+
+from django.urls import include, path, re_path
+
+from config import views
+
+urlpatterns = [
+    path("api/", include("accounts.urls")),
+    # 单页应用前端路由：除 /api/ 与 /static/ 外都返回前端入口。
+    re_path(r"^(?!api/|static/)[^.]*$", views.spa_index, name="spa-index"),
+]
