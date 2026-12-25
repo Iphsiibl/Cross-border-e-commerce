@@ -5,9 +5,9 @@
   hits、原文片段是否一致、原文是否支持当前结论；失败时输出待补材料清单
   与「转人工」标记（FR-081、ACC-512～514）。
 - ``review_reply``：拟回复先与订单状态和适用政策核对，无依据的退款金额、
-  到账期限、补发、赔偿、已退款与质量结论被拦截并改写为查询适用流程与
-  处理状态的表述或「当前仅收到一条反馈」；订单状态或适用政策缺失时输出
-  「转人工」并列为缺失项（FR-082、ACC-515、ACC-516）。
+  到账期限、补发、赔偿、无条件退款、已退款与质量结论被拦截并改写为查询
+  适用流程与处理状态的表述或「当前仅收到一条反馈」；订单状态或适用政策
+  缺失时输出「转人工」并列为缺失项（FR-082、ACC-515、ACC-516）。
 - 数据模型均为冻结数据类；两个函数均为只读纯函数，不发送消息、不产生
   写入，可并发重入。
 
@@ -28,10 +28,12 @@ from .models import (
     MISSING_COMPENSATION_BASIS,
     MISSING_ORDER_STATUS,
     MISSING_POLICY,
+    MISSING_QUALITY_BASIS,
     MISSING_REFUND_AMOUNT_BASIS,
     MISSING_REFUND_DEADLINE_BASIS,
     MISSING_REFUND_RECEIPT,
     MISSING_RESHIPMENT_BASIS,
+    MISSING_UNCONDITIONAL_BASIS,
     SUPPORT_FAILED,
     SUPPORT_PASSED,
     VIOLATION_COMPENSATION,
@@ -40,6 +42,7 @@ from .models import (
     VIOLATION_REFUND_DEADLINE,
     VIOLATION_REFUND_EXECUTED,
     VIOLATION_RESHIPMENT,
+    VIOLATION_UNCONDITIONAL_REFUND,
     ApplicablePolicy,
     Citation,
     CitationCheck,
@@ -59,10 +62,12 @@ __all__ = (
     "MISSING_COMPENSATION_BASIS",
     "MISSING_ORDER_STATUS",
     "MISSING_POLICY",
+    "MISSING_QUALITY_BASIS",
     "MISSING_REFUND_AMOUNT_BASIS",
     "MISSING_REFUND_DEADLINE_BASIS",
     "MISSING_REFUND_RECEIPT",
     "MISSING_RESHIPMENT_BASIS",
+    "MISSING_UNCONDITIONAL_BASIS",
     "QUERY_PATH",
     "SUPPORT_FAILED",
     "SUPPORT_PASSED",
@@ -72,6 +77,7 @@ __all__ = (
     "VIOLATION_REFUND_DEADLINE",
     "VIOLATION_REFUND_EXECUTED",
     "VIOLATION_RESHIPMENT",
+    "VIOLATION_UNCONDITIONAL_REFUND",
     "ApplicablePolicy",
     "Citation",
     "CitationCheck",
