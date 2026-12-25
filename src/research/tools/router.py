@@ -430,7 +430,7 @@ def _serialize_tool_result(raw: object) -> Mapping[str, object]:
     return freeze_mapping(payload)
 
 
-def _serialize_pipeline_result(raw: object) -> Mapping[str, object] | None:
+def _serialize_pipeline_result(raw: object) -> Mapping[str, object]:
     if isinstance(raw, Mapping):
         return freeze_mapping(raw)
     to_dict = getattr(raw, "to_dict", None)
@@ -438,8 +438,7 @@ def _serialize_pipeline_result(raw: object) -> Mapping[str, object] | None:
         payload = to_dict()
         if isinstance(payload, Mapping):
             return freeze_mapping(payload)
-        raise TypeError("流程结果不可结构化")
-    return None
+    raise TypeError("流程结果不可结构化")
 
 
 # ---------------------------------------------------------------------------

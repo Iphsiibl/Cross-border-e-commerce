@@ -351,6 +351,52 @@ def test_full_pipeline_exception_degrades_to_qna_with_marker():
     assert call_counts(spies) == {key: 0 for key in call_counts(spies)}
 
 
+@pytest.mark.parametrize(
+    "pipeline_result",
+    [None, object()],
+    ids=["none", "non_structured_object"],
+)
+def test_full_pipeline_non_structured_result_degrades_to_qna_with_marker(
+    pipeline_result,
+):
+    calls: list[tuple[object, object]] = []
+
+    def pipeline(keyword: object, marketplace: object) -> object:
+        calls.append((keyword, marketplace))
+        return pipeline_result
+
+    spies = make_spies()
+    llm = RecordingLLM(response="通用问答回答")
+
+    result = route_request(
+        RouteRequest(
+            intent="full_pipeline",
+            keyword=KEYWORD,
+            marketplace=SITE,
+            original_input="完整调研宠物饮水机",
+        ),
+        llm=llm,
+        pipeline=pipeline,
+        tools=spies,
+    )
+
+    assert calls == [(KEYWORD, SITE)]
+    assert result.route is RouteKind.QNA
+    assert result.degraded is True
+    assert result.degradation_reason == "full_pipeline 工具失败已降级"
+    assert result.data is None
+    assert result.tool is None
+    assert result.original_input == "完整调研宠物饮水机"
+    assert result.answer is not None
+    assert result.answer.text == "通用问答回答"
+    assert "full_pipeline 工具失败已降级" in result.text
+    assert result.to_dict()["degraded"] is True
+    assert result.to_dict()["data"] is None
+    assert len(llm.calls) == 1
+    assert "完整调研宠物饮水机" in llm.calls[0]
+    assert call_counts(spies) == {key: 0 for key in call_counts(spies)}
+
+
 def test_full_pipeline_without_injected_pipeline_degrades_with_reason():
     spies = make_spies()
     llm = RecordingLLM(response="通用问答回答")
