@@ -712,10 +712,10 @@ tasks:
       完成标准：全部关联 ACC 通过。逐条比对命中来源与正文支持性，伪造引用或无依据承诺被拦截，缺证据列待补材料并转人工。
   T-601:
     title: 交付本机一键启动与首次管理员创建登录会话
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-520, ACC-521, ACC-522, ACC-523, ACC-524, ACC-525, ACC-526]
     depends_on: []
-    write_scope: [apps/platform, deploy/compose, tests/platform]
+    write_scope: [.gitignore, apps/platform, deploy/compose, tests/platform]
     questions: [Q-013, Q-027]
     verify: |-
       python -m pytest -q tests/platform
