@@ -318,11 +318,25 @@ tasks:
       完成标准：全部关联 ACC 通过。按 selection_score_v1.0 跑完九阶段并复现 73.5、B、go，复用 ASIN，核对提前终止、单工具失败与报告降级。
   T-210:
     title: 交付选品双端交互
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 第七批 T-210 经两轮独立复核通过后以 --no-ff 合入 main，合并提交 c8476bc。CLI 与本机 Web 共用九阶段管线，相同输入两端报告逐字一致。
+      python -m pytest -q tests/research/interface 48 项、tests/research/tools 64 项、tests/research/pipeline 57 项、tests/research 1083 项、tests/tooling 27 项、全仓 3590 项通过，python scripts/plan.py check 通过（50 FR／157 ACC／32 任务）。
+      ACC-010 同一关键词在 CLI 与 Web 各发起一次完整调研，CLI 输出 Markdown 报告且九个阶段可见，Web 实时显示九个阶段状态并呈现同一份报告内容，两端无报错；ACC-127 五条命令 /help、/tools、/clear、/cache、/exit 与未知命令 /foo 行为符合规格，/exit 结束会话、/foo 提示未知命令且会话继续；ACC-128 类目穿透失败时该阶段标失败、其余阶段完成，趋势分析后七个阶段标跳过；ACC-131 测试密钥不进入双端输出、日志与报告，仅显示配置状态。
+      另补边界、并发、路由入口与流式用例；真实 CLI 与无头 Edge 浏览器复现九阶段一致、失败与跳过、会话隔离及密钥不泄露。Q-214～Q-223 待确认问题见 docs/requirements/open-questions-02.md，按事项约定只登记问题表，未挂 T-210 的 questions 字段。
     accepts: [ACC-010, ACC-127, ACC-128, ACC-131]
     depends_on: [T-208, T-209]
     write_scope: [src/research/interface, tests/research/interface]
     questions: [Q-004, Q-006, Q-010]
+    tests:
+      - tests/research/interface/test_acc010_dual_console.py
+      - tests/research/interface/test_acc127_cli_commands.py
+      - tests/research/interface/test_acc128_web_stage_states.py
+      - tests/research/interface/test_acc131_secret_redaction.py
+      - tests/research/interface/test_interface_boundaries.py
+      - tests/research/interface/test_interface_concurrency.py
+      - tests/research/interface/test_interface_routing_entry.py
+      - tests/research/interface/test_interface_streaming.py
     verify: |-
       python -m pytest -q tests/research/interface
       完成标准：全部关联 ACC 通过。CLI 五条命令及未知命令行为符合规格，浏览器实时呈现运行、失败和跳过，同一输入的最终报告与 CLI 一致。完整调研时测试密钥不进入双端输出、日志或报告，仅显示配置状态。
