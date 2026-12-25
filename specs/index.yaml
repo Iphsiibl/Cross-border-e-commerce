@@ -318,7 +318,7 @@ tasks:
       完成标准：全部关联 ACC 通过。按 selection_score_v1.0 跑完九阶段并复现 73.5、B、go，复用 ASIN，核对提前终止、单工具失败与报告降级。
   T-210:
     title: 交付选品双端交互
-    status: IN_REVIEW
+    status: IN_PROGRESS
     evidence: |-
       2026-12-25 第七批 T-210 经两轮独立复核通过后以 --no-ff 合入 main，合并提交 c8476bc。CLI 与本机 Web 共用九阶段管线，相同输入两端报告逐字一致。
       python -m pytest -q tests/research/interface 48 项、tests/research/tools 64 项、tests/research/pipeline 57 项、tests/research 1083 项、tests/tooling 27 项、全仓 3590 项通过，python scripts/plan.py check 通过（50 FR／157 ACC／32 任务）。
