@@ -1,8 +1,20 @@
 # 项目技术方案
 
+## V1.1～V1.6 目标架构
+
+[项目方决定 D-012](../requirements/roadmap/README.md) 适用于增量版本。下列方案尚待实施，不能据此推定现有应用已支持联网、持久化或外发。
+
+- [ADR-0006](decisions/0006-platform.md) 采用 Django、Vue 3、Element Plus、PostgreSQL 和 Docker Compose，按领域迁移到统一工作台。
+- [ADR-0007](decisions/0007-orchestration.md) 保留函数编排，按权限向助手开放工具。后台任务与模型分开管理，统一入口查看 OpenTelemetry 与 Jaeger 链路。
+- 先完成 V1.1～V1.3 的本地账期。后续真实写入仅限 [V1.4 授权采购](../requirements/roadmap/V1.4-supply.md) 和 [V1.6 授权客服发送](../requirements/roadmap/V1.6-service.md) 各自明确的范围。按[降级规则](../requirements/roadmap/data-fallback.md)及[版本验证](../development/workflow.md#版本验证)分别验收。
+
+## V1.0 离线设计基线
+
+以下各节记录当时的设计与交付顺序，其中的“当前”“尚未执行”均指设计时点。完成状态以任务索引及验收证据为准。
+
 **首批交付一个可离线复算订单利润的 Python 命令行程序。** 输入一笔订单，输出扣费范围、利润桥和本地 ERP 对照。首批运行只需标准库，无须启动服务、数据库、浏览器或模型。后续按任务增加同一应用的 Web 和知识检索入口。
 
-2026-12-24 架构设计，已由项目方认可。依据[项目范围](../requirements/scope.md)、[确认记录 D-001～D-005](../requirements/open-questions.md)、[任务索引](../../specs/index.yaml)和[验收矩阵](../requirements/traceability-matrix.md)。当前 50 份规格、152 个验收项、32 个任务。本文描述设计，尚未实施应用或测量容量。
+2026-12-24 架构设计，已由项目方认可。依据[项目范围](../requirements/scope.md)、[确认记录 D-001～D-005](../requirements/open-questions.md)、[任务索引](../../specs/index.yaml)和[验收矩阵](../requirements/traceability-matrix.md)。
 
 ## 1. 复杂度与交付顺序
 
