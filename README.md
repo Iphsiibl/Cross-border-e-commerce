@@ -5,7 +5,7 @@
 先读 [AI 协作规则](AGENTS.md)。开发辅助工具使用 Python 3.10+、PyYAML 和 pytest，不限制应用的技术栈。更换环境时从项目根目录运行 `python -m pip install -r scripts/requirements.txt`。
 
 1. **安放需求**　可入库的原文按版本放在 `docs/requirements/sources/`。仅供本地使用的文档可放在 Git 已忽略的 `docs/requirements/private/`。受控文件保留在原系统。只向获准使用的 AI 提供必要材料。
-2. **界定范围**　在[范围表](docs/requirements/scope.md)记录来源、用户、首个可验收结果与专属约束。分歧写入[问题表](docs/requirements/open-questions.md)，易混淆的词写入[术语表](docs/glossary.md)。
+2. **界定范围**　在[范围表](docs/requirements/scope.md)记录来源、用户、首个可验收结果与专属约束。按[换表规则](docs/development/workflow.md#开放问题换表)登记分歧，易混淆的词写入[术语表](docs/glossary.md)。
 3. **选择方案**　在[技术方案](docs/architecture/overview.md)确定适用的边界、运行方式和验证命令。简单项目可以只保留相关行。
 4. **从一个场景开始**　按[开发流程](docs/development/workflow.md)编写正式规格，更新[任务索引](specs/index.yaml)，检查依赖并生成[追踪与验收矩阵](docs/requirements/traceability-matrix.md)。
 

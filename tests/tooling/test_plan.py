@@ -154,6 +154,28 @@ def test_closed_question_waits_for_manual_restart(repo):
     assert "复核后恢复" in plan and "可启动：无" in plan
 
 
+def test_next_question_table_keeps_history_and_blocks_only_relevant_tasks(repo):
+    first = repo / "docs/requirements/open-questions.md"
+    first.write_text("| Q-900 | FR-900 | 已确认 | 产品 | 旧问题 | 返工 | R1 |\n", encoding="utf-8")
+    second = first.with_name("open-questions-02.md")
+    second.write_text("| Q-901 | FR-900 | 待确认 | 产品 | 新问题 | 返工 | — |\n", encoding="utf-8-sig")
+    edit(repo, lambda t: t["T-901"].update(questions=["Q-900", "Q-901"]))
+    plan = run(repo, "plan")
+    assert "可启动：无" in plan and "Q-901 待确认" in plan and "旧问题" not in plan
+    context = run(repo, "show", "T-901")
+    assert "Q-900 已确认 旧问题" in context and "Q-901 待确认 新问题" in context
+    second.write_text("| Q-901 | FR-900 | 已确认 | 产品 | 新问题 | 返工 | R2 |\n", encoding="utf-8")
+    assert "可启动：T-901" in run(repo, "plan")
+    run(repo, "sync")
+    run(repo, "check")
+
+
+def test_duplicate_question_across_tables_is_rejected(repo):
+    table = repo / "docs/requirements/open-questions.md"
+    table.with_name("open-questions-02.md").write_bytes(table.read_bytes())
+    assert "重复 Q-900" in run(repo, "plan", ok=False)
+
+
 def test_shared_acceptance_needs_all_tasks_and_evidence(repo):
     def shared(tasks):
         for task in tasks.values():

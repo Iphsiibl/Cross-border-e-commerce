@@ -86,7 +86,11 @@ def read_specs(folder):
 
 def read_questions():
     questions = {}
-    for line in (REQ / "open-questions.md").read_text(encoding="utf-8-sig").splitlines():
+    lines = (REQ / "open-questions.md").read_text(encoding="utf-8-sig").splitlines()
+    second = REQ / "open-questions-02.md"
+    if second.exists():
+        lines.extend(second.read_text(encoding="utf-8-sig").splitlines())
+    for line in lines:
         if not re.match(r"^\s*\|\s*Q", line):
             continue
         cells = [s.strip() for s in line.strip().strip("|").split("|")]
