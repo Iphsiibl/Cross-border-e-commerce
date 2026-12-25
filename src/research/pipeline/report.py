@@ -120,12 +120,17 @@ def build_degraded_summary(
     site: str,
     stages: Sequence[StageRecord],
     termination: Termination | None,
+    language: str = "zh",
 ) -> str:
     """报告生成失败时的九阶段 JSON 汇总（保留各阶段原始结果）。"""
     payload: dict[str, Any] = {
         "report_format": REPORT_FORMAT_JSON_SUMMARY,
         "degraded": True,
-        "degradation_reason": REPORT_DEGRADED_REASON,
+        "language": language,
+        "degradation_reason": (
+            "Report generation failed. Original stage results follow."
+            if language == "en" else REPORT_DEGRADED_REASON
+        ),
         "keyword": keyword,
         "site": site,
         "termination": (
@@ -883,15 +888,127 @@ def _next_steps_section(
     return lines
 
 
+_EN_SECTIONS = {
+    StageKey.MARKET_OVERVIEW: "Market overview",
+    StageKey.TREND: "Trend analysis",
+    StageKey.COMPETITORS: "Competitor analysis",
+    StageKey.PROFIT: "Profit estimate",
+    StageKey.KEYWORDS: "Keyword strategy",
+    StageKey.REVIEWS: "Review insights",
+    StageKey.SUPPLIERS: "Supplier information",
+    StageKey.SCORE: "Score and recommendation",
+}
+
+
+def _english_finding(stage: StageRecord) -> tuple[str, str, str, str]:
+    r = stage.result
+    source = (getattr(r, "data_source", None) or getattr(r, "source", None)
+              or getattr(r, "data_label", None) or "Offline sample")
+    confidence = _conf(getattr(r, "confidence", None))
+    if stage.status is StageStatus.SKIPPED:
+        return "Missing data", source, "Stage skipped after early termination", "Low"
+    if r is None or stage.status is StageStatus.FAILED:
+        return "Missing data", source, stage.degradation_note or "No result", "Low"
+    if not getattr(r, "available", True) or getattr(r, "empty", False):
+        reason = getattr(r, "reason", None) or getattr(r, "message", None)
+        return "Missing data", source, reason or "No observations", "Low"
+
+    if stage.key is StageKey.MARKET_OVERVIEW:
+        return (f"{r.total_product_count} products across {r.brand_count} brands", source,
+                f"{r.sample_note}. Invalid records excluded: {r.invalid_item_count}", confidence)
+    if stage.key is StageKey.TREND:
+        peaks = ", ".join(f"{p.month} ({_dec(p.value)})" for p in r.peak_months)
+        return (f"Sample trend: {r.direction}", source,
+                f"Half-period means: {_dec(r.first_half_mean)}, {_dec(r.second_half_mean)}. "
+                f"Ratio: {_dec(r.ratio)}. Peak months: {peaks or 'none'}", confidence)
+    if stage.key is StageKey.COMPETITORS:
+        if not r.competitor_count:
+            return "Missing data", source, "No matching products", "Low"
+        return (f"{r.competitor_count} competitors", source,
+                f"ASINs: {', '.join(r.asins)}. Average rating: {_dec(r.avg_rating)}", confidence)
+    if stage.key is StageKey.PROFIT:
+        source = r.fee_table_source or "Offline fee table"
+        if not r.complete:
+            return ("Missing inputs. Supply the required fields.", source,
+                    ", ".join(r.missing_fields) or "Incomplete fee data", "Low")
+        prefix = "Example only. " if r.example_only else ""
+        return (f"{prefix}Net profit: {_money(r.net_profit)} {r.currency}. "
+                f"Margin: {_pct(r.profit_margin_percent)}", source,
+                f"Price: {_money(r.price)}, cost: {_money(r.cost)}, fees: {_money(r.total_fees)}",
+                "Low" if r.example_only else "High")
+    if stage.key is StageKey.KEYWORDS:
+        return (f"{len(r.keywords)} keywords, including {len(r.groups.core)} core terms",
+                source, ", ".join(str(item.keyword) for item in r.keywords[:5]), confidence)
+    if stage.key is StageKey.REVIEWS:
+        if not r.analyzed_review_count:
+            return "Missing data", source, "No valid reviews", "Low"
+        return (f"Average rating: {_dec(r.avg_rating)} from {r.analyzed_review_count} reviews",
+                source, f"Rating distribution: {dict(r.rating_distribution)}", confidence)
+    if stage.key is StageKey.SUPPLIERS:
+        return (f"{len(r.suppliers)} matching suppliers", source,
+                f"Comparison: {r.comparison_mode}. {r.message}", confidence)
+    if not r.complete:
+        missing = ", ".join(e.label for e in r.entries if not e.available)
+        return "Missing inputs. No recommendation.", r.score_version, missing or "Incomplete", "Low"
+    return (f"Overall score: {_dec(r.overall_score)}. Grade: {r.grade.value}. "
+            f"Recommendation: {r.recommendation.value}", r.score_version,
+            ", ".join(f"{e.label} {_dec(e.score)}" for e in r.entries), "High")
+
+
+def _english_report(
+    keyword: str, site: str, stages: Sequence[StageRecord], termination: Termination | None
+) -> str:
+    stage_map = {stage.key: stage for stage in stages}
+    lines = [f"# Product research: {_cell(keyword)} ({_cell(site)})", ""]
+
+    def chapter(title: str, finding: tuple[str, str, str, str], stage: StageRecord) -> None:
+        updated = getattr(stage.result, "data_updated_at", None) or stage.data_updated_at
+        row = (*finding, updated or "Not provided")
+        lines.extend([
+            f"## {title}", "",
+            "| Conclusion | Source | Evidence | Confidence | Data updated |",
+            _TABLE_SEPARATOR,
+            "| " + " | ".join(_cell(value or "Not provided") for value in row) + " |", "",
+        ])
+
+    score = stage_map[StageKey.SCORE]
+    reference = score
+    if termination:
+        reference = stage_map[termination.stage_key]
+        action = ("Recommend abandoning this category" if termination.kind == TERMINATION_TREND_DOWN
+                  else "Adjust pricing or abandon this product")
+        evidence = f"Trigger: {termination.trigger_value}. Basis: {termination.basis}"
+        summary = ("Research stopped early", termination.threshold_source or "FR-003",
+                   evidence, _conf(getattr(reference.result, "confidence", None)))
+    else:
+        summary = _english_finding(score)
+        action = ("Review pricing, suppliers and the score before making a decision."
+                  if getattr(score.result, "complete", False)
+                  else "Supply missing inputs and rerun the assessment before deciding.")
+    chapter("Executive summary", summary, reference)
+    for stage in stages:
+        label = _EN_SECTIONS.get(stage.key, "Category analysis")
+        lines.append(f"- {label}: {stage.status.name.lower()}")
+    lines.append("")
+    for key, title in _EN_SECTIONS.items():
+        stage = stage_map[key]
+        chapter(title, _english_finding(stage), stage)
+    chapter("Next steps", (action, *summary[1:]), reference)
+    return "\n".join(lines)
+
+
 def render_markdown_report(
     *,
     keyword: str,
     site: str,
     stages: Sequence[StageRecord],
     termination: Termination | None,
+    language: str = "zh",
 ) -> str:
     """生成十个章节的 Markdown 调研报告（FR-013）。"""
     stage_map = {stage.key: stage for stage in stages}
+    if language == "en":
+        return _english_report(keyword, site, stages, termination)
     lines: list[str] = [f"# 选品调研报告：{keyword}（站点：{site}）", ""]
     lines.extend(_executive_summary(stages, termination))
     lines.extend(_market_section(stage_map[StageKey.MARKET_OVERVIEW]))

@@ -24,6 +24,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import replace
 from decimal import Decimal
+from inspect import signature
 from types import MappingProxyType
 
 from research.competition import (
@@ -64,7 +65,7 @@ from .models import (
 )
 
 ToolCallable = Callable[..., object]
-PipelineCallable = Callable[[str, str], object]
+PipelineCallable = Callable[..., object]
 LLMCallable = Callable[[str], object]
 
 #: 九类单工具意图到已验收公开工具函数的默认映射（T-203～T-207）。
@@ -495,7 +496,19 @@ def _route_pipeline(
             timeout,
         )
     try:
-        raw = pipeline(request.keyword, request.marketplace)
+        language = request.additional_params.get("language")
+        if language is None:
+            original = request.original_input or ""
+            chinese = any("\u4e00" <= c <= "\u9fff" for c in original)
+            english = any(c.isascii() and c.isalpha() for c in original)
+            language = "en" if english and not chinese else "zh"
+        args = (request.keyword, request.marketplace)
+        try:
+            signature(pipeline).bind(*args, language=language)
+        except (TypeError, ValueError):
+            raw = pipeline(*args)
+        else:
+            raw = pipeline(*args, language=language)
         data = _serialize_pipeline_result(raw)
     except Exception:
         return _degrade(
@@ -561,7 +574,7 @@ def route_request(
     - ``tools`` 可替换九类单工具函数（用于离线替身与只调用目标工具验证），
       未给出的意图沿用已验收的公开工具。
     - ``pipeline`` 为完整调研流程的注入入口，签名
-      ``pipeline(keyword, marketplace) -> object``。
+      ``pipeline(keyword, marketplace, *, language)``，兼容双参数入口。
     - ``llm`` / ``timeout`` 用于通用问答与降级后的通用问答（FR-014）。
     """
     req = _coerce_request(request, raw_input)

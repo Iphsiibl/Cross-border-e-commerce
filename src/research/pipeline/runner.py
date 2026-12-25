@@ -311,6 +311,7 @@ def run_research_pipeline(
     sample: PipelineSample | None = None,
     config: ResearchConfig | None = None,
     tools: PipelineTools | None = None,
+    language: str = "zh",
     report_generator: Callable[[ReportContext], object] | None = None,
     report_timeout: float = _DEFAULT_REPORT_TIMEOUT,
     on_event: Callable[[PipelineEvent], object] | None = None,
@@ -319,6 +320,12 @@ def run_research_pipeline(
     if not isinstance(keyword, str) or not keyword.strip():
         raise PipelineInputError("关键词无效：须为非空文本")
     keyword_text = keyword.strip()
+    if not isinstance(language, str):
+        raise PipelineInputError("报告语言须为中文或英文")
+    language = language.strip().lower().replace("_", "-").split("-")[0]
+    language = {"中文": "zh", "english": "en", "英文": "en"}.get(language, language)
+    if language not in ("zh", "en"):
+        raise PipelineInputError("报告语言须为中文或英文")
 
     if sample is None:
         sample = PipelineSample()
@@ -620,6 +627,7 @@ def run_research_pipeline(
                 keyword=keyword_text,
                 site=selected_site,
                 stages=stage_tuple,
+                language=language,
                 termination=termination,
             )
         except Exception:  # noqa: BLE001 - 报告生成失败降级为 JSON 汇总
@@ -633,6 +641,7 @@ def run_research_pipeline(
             keyword=keyword_text,
             site=selected_site,
             stages=stage_tuple,
+            language=language,
             termination=termination,
         )
         generated = _generate_report_with_timeout(
@@ -650,6 +659,7 @@ def run_research_pipeline(
             keyword=keyword_text,
             site=selected_site,
             stages=stage_tuple,
+            language=language,
             termination=termination,
         )
         report_format = REPORT_FORMAT_JSON_SUMMARY
@@ -661,6 +671,7 @@ def run_research_pipeline(
         keyword=keyword_text,
         site=selected_site,
         stages=stage_tuple,
+        language=language,
         termination=termination,
         report=report_text,
         report_format=report_format,

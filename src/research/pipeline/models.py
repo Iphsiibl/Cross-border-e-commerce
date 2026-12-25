@@ -297,10 +297,12 @@ class ReportContext:
     site: str
     stages: tuple[StageRecord, ...]
     termination: Termination | None
+    language: str = "zh"
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "keyword": self.keyword,
+            "language": self.language,
             "site": self.site,
             "stages": [stage.to_dict() for stage in self.stages],
             "termination": (
@@ -321,6 +323,7 @@ class PipelineResult:
     report_format: str
     degraded: bool
     events: tuple[PipelineEvent, ...] = ()
+    language: str = "zh"
 
     @property
     def stage_map(self) -> Mapping[StageKey, StageRecord]:
@@ -341,6 +344,7 @@ class PipelineResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "keyword": self.keyword,
+            "language": self.language,
             "site": self.site,
             "report_format": self.report_format,
             "degraded": self.degraded,
