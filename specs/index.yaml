@@ -489,11 +489,25 @@ tasks:
       完成标准：全部关联 ACC 通过。4800 元建议转单后仍待采购经理批准，未批 ERP 写入为零。五次并发仅一个 PO，供应商不一致且未复核时拒绝。
   T-309:
     title: 执行获批采购并核对模拟回执
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 8498ee0，含 b59c799 实现、63a54c6 返工与 3840621 缺口补齐）；未推送远端、未标 DONE。
+      python -m pytest -q tests/supply/erp，57 项通过。合并后 python -m pytest -q tests/supply 777 项通过，python -m pytest -q 全仓 3510 项通过。
+      ACC-015 已批 PO 以键 K1 写模拟 ERP 返回 PO-2026-0001、status=confirmed，重复调用回执一致且 ERP 中该键 PO 数为 1；ACC-025 同键五次并发仅一次模拟写入、唯一回执、账本 1 条执行与 4 条重复调用；ACC-214 供应商不在 ERP 主数据回执 rejected 且 PO 记 failed 并保留审批单与拒绝回执、数量 0 拒写、PENDING 状态拒写且 ERP 无记录；ACC-215 单审批准后 confirmed、驳回后 rejected 且 ERP 无记录、ERP 拒绝记 failed 并保留审批单与拒绝回执；ACC-216 多审逐级批准后进入写入、驳回后不再进入后续节点、修改数量回到 pending_approval 需重新审批、发起人自审被拒并抛异常。
+      遗留：守卫按当前生效审批判定、旧审批 key 解析到更新后快照与 failed 终态拦截需授权修改 T-308，修改后驳回同步的副作用待确认，见 open-questions-02.md Q-212、Q-213；待确认问题不挂本任务 questions 字段。
     accepts: [ACC-015, ACC-025, ACC-214, ACC-215, ACC-216]
     depends_on: [T-308]
     write_scope: [src/supply/erp, tests/supply/erp]
     questions: [Q-005, Q-014, Q-022, Q-026, Q-027, Q-028, Q-053, Q-073, Q-074, Q-080, Q-081, Q-172, Q-173, Q-174, Q-175, Q-176, Q-177]
+    tests:
+      - tests/supply/erp/test_acc015_idempotent_receipt.py
+      - tests/supply/erp/test_acc025_concurrent_unique_receipt.py
+      - tests/supply/erp/test_acc214_erp_rejections.py
+      - tests/supply/erp/test_acc215_approval_states.py
+      - tests/supply/erp/test_acc216_multi_approval_and_modify.py
+      - tests/supply/erp/test_erp_boundaries.py
+      - tests/supply/erp/test_q174_q177_guards.py
+      - tests/supply/erp/test_upstream_gaps.py
     verify: |-
       python -m pytest -q tests/supply/erp
       按 Q-174、177 经已绑定守卫的采购服务验证取消后禁止执行、在途不释放、重复绑定拒绝。
