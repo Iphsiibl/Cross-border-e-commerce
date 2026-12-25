@@ -44,7 +44,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from contextlib import contextmanager
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
 from decimal import Context, Decimal, InvalidOperation
@@ -176,7 +177,7 @@ class OrderService:
         self._clock = clock or (lambda: datetime.now(timezone.utc))
         self._by_id: dict[str, PurchaseOrder] = {}
         self._by_key: dict[str, PurchaseOrder] = {}
-        self._by_approval: dict[str, PurchaseOrder] = {}
+        self._by_approval: dict[str, str] = {}
         self._next_number = 1
         self._stop_audits: dict[str, StopAudit] = {}
         self._stop_order: list[str] = []
@@ -314,7 +315,7 @@ class OrderService:
             ident = require_identity(identity)
             allowed = self._allowed_scopes_locked(ident, Action.READ)
             order = (
-                self._by_approval.get(approval_id)
+                self._by_id.get(self._by_approval.get(approval_id, ""))
                 if isinstance(approval_id, str)
                 else None
             )
@@ -353,7 +354,7 @@ class OrderService:
     def _publish_locked(self, order: PurchaseOrder) -> None:
         self._by_id[order.po_id] = order
         self._by_key[order.idempotency_key] = order
-        self._by_approval[order.approval_id] = order
+        self._by_approval[order.approval_id] = order.po_id
 
     def _require_order_locked(self, po_id: object) -> PurchaseOrder:
         if not isinstance(po_id, str) or not po_id.strip():
@@ -383,6 +384,8 @@ class OrderService:
         已确认（已写入 ERP）的采购单交给 T-307 按审批已执行/幂等键已写拒绝
         重复执行，保持上游 ``ApprovalStateError`` 语义。
         """
+        if order.receipt_unknown:
+            raise OrderStateError("回执不明，须先按同键核查")
         if order.status in TERMINATED_PO_STATUSES:
             raise OrderStateError(
                 f"采购单状态为 {order.status.value}，已终止，禁止写入 ERP"
@@ -435,13 +438,15 @@ class OrderService:
         """控制面 execute 前置守卫：拦截关联已终止采购单的 ERP 写入。"""
         with self._lock:
             order = (
-                self._by_approval.get(approval_id)
+                self._by_id.get(self._by_approval.get(approval_id, ""))
                 if isinstance(approval_id, str)
                 else None
             )
             if order is None:
                 # 独立演练或非采购单审批：保持 T-307 原有行为。
                 return
+            if order.approval_id != approval_id:
+                raise OrderStateError("历史审批已失效，禁止写入 ERP")
             self._require_erp_write_allowed_locked(order)
 
     def _observe_erp_write(
@@ -450,7 +455,7 @@ class OrderService:
         """模拟 ERP 写入成功后递增可观测计数并落 confirmed 状态与回执。"""
         with self._lock:
             order = (
-                self._by_approval.get(approval_id)
+                self._by_id.get(self._by_approval.get(approval_id, ""))
                 if isinstance(approval_id, str)
                 else None
             )
@@ -723,6 +728,126 @@ class OrderService:
     # 审批结果、取消、在途 ERP 写入与采购意图释放（Q-053）
     # ------------------------------------------------------------------
 
+    @contextmanager
+    def transaction(self) -> Iterator[None]:
+        """与受控执行入口共用临界区，直到回执及账本发布完毕。"""
+        with self._lock:
+            yield
+
+    def revise_quantity(
+        self, po_id: object, actor: ControlledIdentity | None, *, quantity: object
+    ) -> PurchaseOrder:
+        with self._lock:
+            base, identity = self._authorized_order_locked(po_id, actor, action=Action.RUN)
+            if base.status is not PoStatus.PENDING_APPROVAL:
+                raise OrderStateError(f"采购单状态为 {base.status.value}，不能修改数量")
+            if base.erp_in_flight:
+                raise OrderStateError("存在在途或回执不明的 ERP 写入，禁止修改采购单")
+            if (
+                isinstance(quantity, bool)
+                or not isinstance(quantity, int)
+                or quantity <= 0
+            ):
+                raise OrderInputError("采购数量 quantity 必须是正整数")
+            current_approval_id = base.approval_id
+            current_approval = self._control.get_approval(
+                current_approval_id
+            )
+            if current_approval.state is not ApprovalState.APPROVED:
+                raise OrderStateError(
+                    "仅已批准的采购单可以修改数量并重新审批"
+                )
+
+            total = base.unit_price * quantity
+            route_decision = decide_approval_route(total)
+            if route_decision is None:
+                raise OrderStateError("货值无效，无法标注建议路由，拒绝修改采购单")
+            assessment = assess_risk(total, ActionType.WRITE)
+            if assessment.stopped or assessment.risk_level is None:
+                raise OrderStateError(
+                    assessment.stop_reason or "金额无法完成风险分级，拒绝修改采购单"
+                )
+            risk_level = assessment.risk_level
+            outcome, chain = POLICY_RELEASE.write_approvals[risk_level]
+            if outcome not in (
+                PolicyOutcome.APPROVAL,
+                PolicyOutcome.MULTI_APPROVAL,
+            ):
+                raise OrderStateError("策略判定非审批路径，拒绝修改采购单")
+
+            new_approval = self._control.create_approval(
+                initiator=identity,
+                required_nodes=chain,
+                scope=base.scope,
+                object_ref=base.po_id,
+                idempotency_key=base.idempotency_key,
+                risk_level=risk_level,
+            )
+            self._control.record_action(
+                "po_modify",
+                object_ref=base.po_id,
+                outcome="modified",
+                risk_level=risk_level,
+                approval_id=new_approval.approval_id,
+                idempotency_key=base.idempotency_key,
+            )
+            updated = replace(
+                base, approval_id=new_approval.approval_id, qty=quantity,
+                total=total, risk_level=risk_level, revised=True,
+                required_approvers=new_approval.required_approvers,
+                suggestion_route=route_decision.route.value,
+            )
+            self._publish_locked(updated)
+            return updated
+
+    def mark_receipt_unknown(self, po_id: object, actor: ControlledIdentity | None) -> None:
+        with self._lock:
+            order, _ = self._authorized_order_locked(po_id, actor, action=Action.RUN)
+            if not order.erp_in_flight or order.status is not PoStatus.PENDING_APPROVAL:
+                raise OrderStateError("该采购单没有待核查写入")
+            self._publish_locked(replace(order, receipt_unknown=True))
+
+    @contextmanager
+    def reconcile_write(
+        self, po_id: object, actor: ControlledIdentity | None,
+        lookup: Callable[[str], object],
+    ) -> Iterator[object]:
+        """核查同键后仅在锁内允许恢复执行，未得终态则恢复待核查标记。"""
+        with self._lock:
+            order, _ = self._authorized_order_locked(po_id, actor, action=Action.RUN)
+            if not order.receipt_unknown:
+                raise OrderStateError("该采购单没有待核查写入")
+            existing = lookup(order.idempotency_key)
+            self._publish_locked(replace(order, receipt_unknown=False))
+            try:
+                yield existing
+            finally:
+                if self._by_id[order.po_id].erp_receipt is None:
+                    self._publish_locked(order)
+
+    def record_erp_rejection(
+        self, receipt: ErpReceipt, actor: ControlledIdentity | None
+    ) -> None:
+        with self._lock:
+            order, _ = self._authorized_order_locked(receipt.po_id, actor, action=Action.RUN)
+            if (
+                order.status is not PoStatus.PENDING_APPROVAL
+                or order.receipt_unknown
+                or not order.erp_in_flight
+                or order.approval_id != receipt.approval_id
+                or receipt.status != "rejected"
+                or self._control.get_approval(order.approval_id).state is not ApprovalState.APPROVED
+            ):
+                raise OrderStateError("拒绝回执与在途采购单不匹配")
+            self._control.record_action(
+                LedgerActionType.ERP_WRITE, object_ref=order.po_id,
+                outcome=LedgerOutcome.REJECTED, risk_level=order.risk_level,
+                approval_id=order.approval_id, idempotency_key=order.idempotency_key,
+            )
+            self._publish_locked(replace(
+                order, status=PoStatus.FAILED, erp_receipt=receipt, erp_in_flight=False,
+            ))
+
     def reject_po(
         self, po_id: object, actor: ControlledIdentity | None
     ) -> PurchaseOrder:
@@ -733,7 +858,9 @@ class OrderService:
             order = self._require_order_locked(po_id)
             if order.scope not in allowed:
                 raise PermissionDenied("没有该店仓的采购单操作权限")
-            if order.status in RELEASABLE_PO_STATUSES:
+            if order.receipt_unknown:
+                raise OrderStateError("回执不明，须先按同键核查")
+            if order.status is not PoStatus.PENDING_APPROVAL:
                 raise OrderStateError(
                     f"采购单状态为 {order.status.value}，不能再次驳回"
                 )
@@ -757,6 +884,8 @@ class OrderService:
             order = self._require_order_locked(po_id)
             if order.scope not in allowed:
                 raise PermissionDenied("没有该店仓的采购单操作权限")
+            if order.receipt_unknown:
+                raise OrderStateError("回执不明，须先按同键核查")
             if self._is_erp_committed_locked(order):
                 raise OrderStateError(
                     "采购单已执行审批或已写入 ERP，不能取消"
@@ -835,6 +964,8 @@ class OrderService:
             order, _ = self._authorized_order_locked(
                 po_id, actor, action=Action.RUN
             )
+            if order.receipt_unknown:
+                raise OrderStateError("回执不明，须先按同键核查")
             if not order.erp_in_flight:
                 raise OrderStateError("该采购单没有在途 ERP 写入，操作被拒绝")
             updated = replace(order, erp_in_flight=False)

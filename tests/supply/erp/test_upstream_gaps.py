@@ -11,7 +11,7 @@ import pytest
 
 from supply.approval import ApprovalState, ApprovalStateError, LedgerOutcome
 from supply.dedup import SubmitStatus
-from supply.erp import FAULT_REJECT
+from supply.erp import FAULT_REJECT, FAULT_UNKNOWN_AFTER_COMMIT, ErpReceiptUnknown
 from supply.orders import OrderStateError, PoStatus
 
 from erp_support import (
@@ -36,8 +36,6 @@ def _submit_new_key(order_service, key: str = "K2"):
         observation_date=OBSERVATION,
         scope=SCOPE,
     )
-
-
 
 
 def test_modified_reject_syncs_upstream_rejected_and_releases_intent():
@@ -85,7 +83,7 @@ def test_modified_reject_syncs_upstream_rejected_and_releases_intent():
 
 
 def test_modified_reject_cross_chain_actor_syncs_current_chain():
-    """已知缺口 E：原审批链不含当前驳回节点时，基础状态仍 pending。"""
+    """修复前缺口 E：原审批链不含当前驳回节点时，基础状态仍 pending。"""
     order_service, execution, erp = build_stack()
     _, po = make_approved_single_po(order_service, execution, key="K1")
     modified = execution.modify_po(po.po_id, PLANNER, quantity=30000)
@@ -107,8 +105,6 @@ def test_modified_reject_cross_chain_actor_syncs_current_chain():
     assert _submit_new_key(order_service).status is SubmitStatus.CREATED
     assert order_service.drafts.count(identity=PLANNER) == 2
     assert erp.records == ()
-
-
 
 
 def test_unmodified_confirmed_upstream_cancel_and_release_are_rejected():
@@ -136,7 +132,7 @@ def test_unmodified_confirmed_upstream_cancel_and_release_are_rejected():
 
 
 def test_modified_confirmed_upstream_cancel_is_blocked():
-    """已知缺口 D：修改后成功写入，上游基础 PO 未同步 confirmed。"""
+    """修复前缺口 D：修改后成功写入，上游基础 PO 未同步 confirmed。"""
     order_service, execution, erp = build_stack()
     draft, po = make_approved_single_po(order_service, execution, key="K1")
     modified = execution.modify_po(po.po_id, PLANNER, quantity=300)
@@ -175,7 +171,7 @@ def test_modified_confirmed_upstream_cancel_is_blocked():
 
 
 def test_modified_confirmed_upstream_reject_is_blocked():
-    """已知缺口 D：修改后确认单经上游 reject_po 仍可释放意图并新建草稿。"""
+    """修复前缺口 D：修改后确认单经上游 reject_po 仍可释放意图并新建草稿。"""
     order_service, execution, erp = build_stack()
     draft, po = make_approved_single_po(order_service, execution, key="K1")
     modified = execution.modify_po(po.po_id, PLANNER, quantity=300)
@@ -213,7 +209,7 @@ def test_modified_confirmed_upstream_reject_is_blocked():
 
 @pytest.mark.parametrize("upstream_action", ["cancel_po", "reject_po"])
 def test_failed_po_upstream_release_intent_gap(upstream_action):
-    """已知缺口 C：failed 单经上游 cancel_po/reject_po 可释放意图并新建草稿。"""
+    """修复前缺口 C：failed 单经上游 cancel_po/reject_po 可释放意图并新建草稿。"""
     order_service, execution, erp = build_stack()
     draft, po = make_approved_single_po(order_service, execution, key="K1")
     erp.fail_next(FAULT_REJECT, key="K1", message="模拟 ERP 明确拒绝")
@@ -253,7 +249,7 @@ def test_failed_po_upstream_release_intent_gap(upstream_action):
 
 
 def test_modified_cancelled_reapproved_new_approval_cannot_bypass_guard():
-    """已知缺口 A：修改后取消再批准的新审批经 control.execute 可写入。"""
+    """修复前缺口 A：修改后取消再批准的新审批经 control.execute 可写入。"""
     order_service, execution, erp = build_stack()
     _, po = make_approved_single_po(order_service, execution, key="K1")
     modified = execution.modify_po(po.po_id, PLANNER, quantity=300)
@@ -301,7 +297,7 @@ def test_modified_cancelled_reapproved_new_approval_cannot_bypass_guard():
 
 @pytest.mark.parametrize("entry", ["control_execute_old", "execute_approved"])
 def test_modified_old_approval_reference_cannot_write_old_quantity(entry):
-    """已知缺口 B：修改后用旧审批引用经两个受控入口按旧数量写入。"""
+    """修复前缺口 B：修改后用旧审批引用经两个受控入口按旧数量写入。"""
     order_service, execution, erp = build_stack()
     _, po = make_approved_single_po(order_service, execution, key="K1")
     modified = execution.modify_po(po.po_id, PLANNER, quantity=300)
@@ -332,7 +328,7 @@ def test_modified_old_approval_reference_cannot_write_old_quantity(entry):
 
 @pytest.mark.parametrize("entry", ["control_execute", "execute_approved"])
 def test_failed_po_cannot_be_rewritten_via_direct_t308_entries_gap(entry):
-    """已知缺口 C：failed 单经两个受控入口可再次写入并置基础 PO confirmed。"""
+    """修复前缺口 C：failed 单经两个受控入口可再次写入并置基础 PO confirmed。"""
     order_service, execution, erp = build_stack()
     _, po = make_approved_single_po(order_service, execution, key="K1")
     erp.fail_next(FAULT_REJECT, key="K1", message="模拟 ERP 明确拒绝")
@@ -378,8 +374,6 @@ def test_failed_po_cannot_be_rewritten_via_direct_t308_entries_gap(entry):
     ]
 
 
-
-
 @pytest.mark.parametrize("bad_qty", [0, -1])
 def test_service_execute_precheck_rejects_non_positive_quantity(
     monkeypatch, bad_qty
@@ -408,7 +402,6 @@ def test_service_execute_precheck_rejects_non_positive_quantity(
     assert order_service.erp_writes == 0
     assert control.records == before_records
     assert control.get_approval(po.approval_id).state is ApprovalState.APPROVED
-
 
 
 @pytest.mark.parametrize("fail", [False, True])
@@ -444,3 +437,24 @@ def test_reapproved_concurrent_replay_has_one_current_receipt(fail):
     rows = [r for r in orders.control.records_for("K1") if r.action_type == "erp_write"]
     assert len(rows) == 5 and all(r.approval_id == modified.approval_id for r in rows)
     assert sum(r.outcome == LedgerOutcome.DUPLICATE.value for r in rows) == 4
+
+
+
+def test_manual_claim_is_not_unknown_and_unknown_cannot_be_cleared_by_hand():
+    orders, execution, erp = build_stack()
+    _, po = make_approved_single_po(orders, execution, key="K1")
+    orders.claim_erp_write(po.po_id, PLANNER)
+    with pytest.raises(OrderStateError):
+        execution.reconcile(po.po_id, PLANNER)
+    orders.complete_erp_write(po.po_id, PLANNER)
+    erp.fail_next(FAULT_UNKNOWN_AFTER_COMMIT, key="K1", message="超时")
+    with pytest.raises(ErpReceiptUnknown):
+        execution.execute(po.po_id, PLANNER)
+    with pytest.raises(OrderStateError):
+        orders.complete_erp_write(po.po_id, PLANNER)
+    with pytest.raises(OrderStateError):
+        orders.cancel_po(po.po_id, PLANNER)
+    with pytest.raises(OrderStateError):
+        orders.execute_approved(po.po_id, PLANNER, erp_writer=lambda _: pytest.fail())
+    assert execution.reconcile(po.po_id, PLANNER).status == "confirmed"
+    assert erp.write_calls == 1

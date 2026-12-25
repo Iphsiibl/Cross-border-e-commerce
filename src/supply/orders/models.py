@@ -99,6 +99,8 @@ class PurchaseOrder:
     status_reason: str | None = None
     intent_released: bool = False
     created_at: datetime | None = None
+    revised: bool = False
+    receipt_unknown: bool = False
 
     @property
     def required_approver_labels(self) -> tuple[str, ...]:
