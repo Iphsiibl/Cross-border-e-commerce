@@ -721,3 +721,44 @@ tasks:
       python -m pytest -q tests/platform
       python -m pytest -q
       完成标准：全部关联 ACC 通过。真实用 Docker Compose 一键启动本机服务并确认仅回环可访问；首次创建本地管理员并以原口令登录，页面标明身份、工作区、店铺与来源；重复创建、并发创建、错口令、未登录直达、退出后旧会话失效、重启后旧会话失效与浏览器语言变化分别按 ACC 判定。断网复跑全流程并确认无外部请求。全仓回归通过，V1.0 既有 FR、ACC、测试与证据未被改动。
+  T-602:
+    title: 交付工作区隔离与跨工作区访问被拒
+    status: TODO
+    accepts: [ACC-527, ACC-528, ACC-529, ACC-530, ACC-531, ACC-532, ACC-533, ACC-534]
+    depends_on: [T-601]
+    write_scope:
+      - apps/platform/accounts
+      - apps/platform/config
+      - apps/platform/web
+      - apps/platform/workspaces
+      - apps/platform/requirements.txt
+      - apps/platform/requirements.lock.txt
+      - apps/platform/requirements-dev.txt
+      - apps/platform/requirements-dev.lock.txt
+      - tests/platform
+    questions: [Q-013, Q-027, Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q tests/platform
+      python -m pytest -q
+      完成标准：全部关联 ACC 通过。管理员可在已登录状态下创建业务工作区并独立保留，两个工作区的店铺集合、列表与计数互不合并；绑定不同工作区的查看者互相访问店铺、仓库、账号与记录资源均被服务端拒绝（HTTP 403），响应不含内容与汇总数且不泄露凭据；在参数、URL 路径、请求头与请求体中显式指定他人工作区编号不生效；业务工作区无切换到演示区身份或演示工作区的入口，构造切换请求被拒；未登录、已退出与错口令身份仍被拒，FR-087 的 ACC-522、ACC-523 结论不变；两个工作区身份并发请求无交叉返回，并发创建工作区与账号各只产生一条记录。断网复跑全流程并确认无外部请求。共享串行点：本任务在 T-601 之上顺次交付迁移序列、依赖清单与锁文件、settings 与 urls 接线，T-603 继承后如需变更先向协调者登记。全仓回归通过，V1.0 既有 FR、ACC、测试与证据未被改动。
+  T-603:
+    title: 交付账号与店仓授权管理
+    status: TODO
+    accepts: [ACC-535, ACC-536, ACC-537, ACC-538, ACC-539, ACC-540, ACC-541, ACC-542, ACC-543]
+    depends_on: [T-602]
+    write_scope:
+      - apps/platform/accounts
+      - apps/platform/audit
+      - apps/platform/config
+      - apps/platform/web
+      - apps/platform/workspaces
+      - apps/platform/requirements.txt
+      - apps/platform/requirements.lock.txt
+      - apps/platform/requirements-dev.txt
+      - apps/platform/requirements-dev.lock.txt
+      - tests/platform
+    questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-227, Q-230]
+    verify: |-
+      python -m pytest -q tests/platform
+      python -m pytest -q
+      完成标准：全部关联 ACC 通过。管理员可创建、停用账号并绑定角色与具体店仓，账号与授权持久化且重启后仍可用原口令登录；管理员不含财务权限、财务不含管理权限，多角色账号按各角色分别判定；查看者只读已授权对象；店仓按双方显式授权交集过滤，店铺级授权不覆盖其下仓库；越权请求在受保护路由返回 HTTP 403 且不返回内容与汇总数；撤销授权或停用账号后旧页面刷新不可读且不依赖重新登录；每次授权变动写入含操作者、时间、对象编号、动作、版本、成功或拒绝与原因的审计事件，审计不含口令、密钥、客诉原文与堆栈；并发授权变更只生效一次，授权与审计原子提交，审计失败时授权回退。共享串行点：迁移序列、依赖清单与锁文件、settings 与 urls 接线在 T-602 交付后继承，本任务独占其后的变更。全仓回归通过，V1.0 既有 FR、ACC、测试与证据未被改动。
