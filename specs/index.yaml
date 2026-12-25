@@ -195,21 +195,44 @@ tasks:
       完成标准：全部关联 ACC 通过。校验类目深度、竞品估算标记与评论聚合，传入 ASIN 可复用，空评论有明示。
   T-205:
     title: 扩展关键词并比较供应商
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 998134d，独立复核通过，待用户验收。
+      python -m pytest -q tests/research/sourcing，193 项通过；python -m pytest -q，2640 项通过（0 failed）。
+      ACC-115 离线建议词 20 与 5 条截断及核心词、长尾词、低竞争词分组；ACC-116 2/3/4/5 词竞争度分档与中文 unknown；ACC-117 建议词不可获取时预设扩展词兜底、逐条标识且搜索量为空；ACC-120 1688 四条报价升序与价格区间；ACC-121 无汇率按币种分组、有可追溯汇率统一排序并标注来源；补充边界、汇率留痕与并发只读一致。
     accepts: [ACC-115, ACC-116, ACC-117, ACC-120, ACC-121]
     depends_on: [T-201]
     write_scope: [src/research/sourcing, tests/research/sourcing]
     questions: [Q-006, Q-016, Q-021]
+    tests:
+      - tests/research/sourcing/test_acc115_keywords.py
+      - tests/research/sourcing/test_acc116_competition_levels.py
+      - tests/research/sourcing/test_acc117_keyword_fallback.py
+      - tests/research/sourcing/test_acc120_suppliers.py
+      - tests/research/sourcing/test_acc121_currency_comparison.py
+      - tests/research/sourcing/test_keyword_boundaries.py
+      - tests/research/sourcing/test_sourcing_concurrency.py
+      - tests/research/sourcing/test_supplier_boundaries.py
     verify: |-
       python -m pytest -q tests/research/sourcing
       完成标准：全部关联 ACC 通过。核对词长分档、建议词降级以及同口径报价排序，缺换汇依据不混排。
   T-206:
     title: 测算选品利润
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 eb5df6c，独立复核通过，待用户验收。
+      python -m pytest -q tests/research/margin，72 项通过；python -m pytest -q，2640 项通过（0 failed）。
+      ACC-005 售价 29.99、成本 8.50、运费税率 0 示例测算，佣金 15% 且不低于 0.30、FBA 查表与利润率复算；ACC-118 售价 1.50 取最低佣金 0.30、未知尺寸档输出缺失说明且不给 FBA 与净利润；ACC-119 缺售价或成本返回补充请求、售价 0 利润率留空并说明分母为 0；补充边界、费率表生效期与并发只读一致。
     accepts: [ACC-005, ACC-118, ACC-119]
     depends_on: [T-101, T-201]
     write_scope: [src/research/margin, tests/research/margin]
     questions: [Q-018, Q-020]
+    tests:
+      - tests/research/margin/test_acc005_example_margin.py
+      - tests/research/margin/test_acc118_min_commission_missing_tier.py
+      - tests/research/margin/test_acc119_missing_inputs_zero_price.py
+      - tests/research/margin/test_margin_boundaries.py
+      - tests/research/margin/test_margin_concurrency.py
     verify: |-
       python -m pytest -q tests/research/margin
       完成标准：全部关联 ACC 通过。复算费用、利润和最低佣金，缺尺寸档不编造费用，缺售价或成本提示补充，零售价利润率为空。
@@ -541,11 +564,21 @@ tasks:
       完成标准：全部关联 ACC 通过。RMA 五阶段可关联订单和质检，退款与库存回补分离，售后四项指标各附来源，缺资金来源时金额为空。
   T-503:
     title: 判断退货率与样本可信度
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 合并提交 2cf2706，独立复核通过，待用户验收。观察截点表述按实现修正为调用方解析时区、模块无站点时区字段（仅注释与说明）。
+      python -m pytest -q tests/service/rates，68 项通过；python -m pytest -q，2640 项通过（0 failed）。
+      ACC-037 甲 10/200=5%、乙 10/20=50%、丙 10/未知=未知且不出现 0 或 0%；ACC-504 履约 29 低置信、30 且退货期已满不低置信、30 但未满低置信、履约 0 为未知及观察期边界；ACC-505 窗口错位提示口径不一致并拒绝计算；补充边界、只读与并发一致。
     accepts: [ACC-037, ACC-504, ACC-505]
     depends_on: [T-502]
     write_scope: [src/service/rates, tests/service/rates]
     questions: [Q-003, Q-032]
+    tests:
+      - tests/service/rates/test_acc037_return_rate_samples.py
+      - tests/service/rates/test_acc504_low_confidence.py
+      - tests/service/rates/test_acc505_window_mismatch.py
+      - tests/service/rates/test_rates_boundaries.py
+      - tests/service/rates/test_rates_concurrency.py
     verify: |-
       python -m pytest -q tests/service/rates
       完成标准：全部关联 ACC 通过。样例退货率分别为 5%、50% 和未知，校验履约 29 与 30 及观察期边界，窗口错位拒绝计算。
