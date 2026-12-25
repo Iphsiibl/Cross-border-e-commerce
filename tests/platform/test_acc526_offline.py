@@ -17,7 +17,11 @@ from platform_helpers import login_payload, setup_payload
 REPO_DIR = Path(__file__).resolve().parents[2]
 WEB_DIR = REPO_DIR / "apps" / "platform" / "web"
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "0.0.0.0"}
-EXTERNAL_URL = re.compile(r"https?://(?!(?:127\.0\.0\.1|localhost|\[::1\]))", re.IGNORECASE)
+EXTERNAL_URL = re.compile(
+    r"""(?:https?://|(?<=['"`])//)(?=[^/\s'"`])"""
+    r"""(?!(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:[/?#\s'"`)]|$))""",
+    re.IGNORECASE,
+)
 
 
 def _web_files() -> list[Path]:
@@ -125,6 +129,28 @@ def test_external_resource_survives_comment_removal(snippet):
     cleaned = _strip_js_line_comments(snippet + "\n// https://comment.invalid/")
     assert "cdn.invalid" in cleaned
     assert "comment.invalid" not in cleaned
+
+
+@pytest.mark.parametrize("snippet,external", [
+    ('const a = "https://localhost.invalid/img"', True),
+    ("const a = '//cdn.invalid/img'", True),
+    ("const a = `//cdn.invalid/img`", True),
+    ('const a = "http://127.0.0.1.invalid/img"', True),
+    ('const a = "https://localhost:80@cdn.invalid/img"', True),
+    ('const a = "http://localhost:8080/img"', False),
+    ('const a = "http://127.0.0.1/img"', False),
+    ('const a = "http://[::1]:8080/img"', False),
+    ('const a = "text // separator"; // https://cdn.invalid/img', False),
+    ('/* "//cdn.invalid/img" */ const a = "/img"', False),
+])
+def test_external_host_boundary(snippet, external):
+    assert bool(EXTERNAL_URL.search(_strip_js_line_comments(snippet))) == external
+
+
+def test_offline_example_uses_compose_image():
+    readme = (WEB_DIR.parent / "README.md").read_text(encoding="utf-8")
+    example = readme.split("docker network create --internal", 1)[1].split("```", 1)[0]
+    assert re.findall(r"\b[\w-]+-app(?=\n| python )", example) == ["m1-t601-app"] * 2
 
 
 def test_page_references_no_external_static_resource():

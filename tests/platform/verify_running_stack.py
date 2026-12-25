@@ -98,6 +98,18 @@ def wait_for_health(client, attempts: int = 30, delay: float = 1.0) -> bool:
     return False
 
 
+def read_identity(body: str) -> dict:
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(payload, dict) or not all(
+        isinstance(payload.get(key), dict) for key in ("workspace", "shop")
+    ):
+        return {}
+    return payload
+
+
 def identity_signature(payload: dict) -> tuple:
     """取会话身份的可比部分：账号、角色、工作区、店铺与来源。"""
     workspace = payload.get("workspace") or {}
@@ -116,10 +128,12 @@ def matches_workspace(identity: dict, business: bool) -> bool:
     shop = identity.get("shop") or {}
     if not business:
         return (
-            workspace.get("kind_label") == "演示"
+            workspace.get("kind") == "demo"
+            and workspace.get("kind_label") == "演示"
             and workspace.get("code") == "DEMO"
             and shop.get("code") == "US-01"
             and shop.get("site") == "US"
+            and shop.get("timezone") == "America/Los_Angeles"
             and shop.get("currency") == "USD"
             and identity.get("source") == "演示"
         )
@@ -137,6 +151,15 @@ def matches_workspace(identity: dict, business: bool) -> bool:
         and workspace.get("kind_label") == "业务"
         and all(value and value == os.getenv("PLATFORM_BUSINESS_" + key, "").strip()
                 for key, value in actual.items())
+    )
+
+
+def matches_identity(identity: dict, username: str, business: bool) -> bool:
+    return (
+        identity.get("username") == username
+        and identity.get("role") == "admin"
+        and identity.get("role_label") == "管理员"
+        and matches_workspace(identity, business)
     )
 
 
@@ -193,7 +216,7 @@ def main(argv: list[str] | None = None) -> int:
         if business_ready:
             result.check(
                 "业务工作区按本机显式配置创建",
-                matches_workspace(business_body, True),
+                matches_identity(business_body, f"{username}-biz", True),
                 json.dumps(business_body.get("workspace", {}), ensure_ascii=False)[:120],
             )
             username = f"{args.username}-biz"
@@ -221,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
                 payload={"username": username, "password": password, "workspace_kind": "demo"},
             )
             with lock:
-                outcomes.append((code, json.loads(body).get("code", ""), password))
+                outcomes.append((code, body, password))
 
         threads = [
             threading.Thread(target=worker, args=(candidates[0],)),
@@ -233,7 +256,11 @@ def main(argv: list[str] | None = None) -> int:
             thread.join(timeout=60)
         codes = sorted(code for code, _, _ in outcomes)
         valid = codes == [201, 409] and any(
-            code == 409 and error == "admin_exists" for code, error, _ in outcomes
+            code == 409 and json.loads(body).get("code") == "admin_exists"
+            for code, body, _ in outcomes
+        ) and any(
+            code == 201 and matches_identity(read_identity(body), username, False)
+            for code, body, _ in outcomes
         )
         result.check(
             "ACC-521 同名并发创建只成功一次",
@@ -254,7 +281,7 @@ def main(argv: list[str] | None = None) -> int:
             if status == 201:
                 args.password = password
                 result.check("ACC-521 胜方口令登录成功",
-                             code == 200 and json.loads(body).get("username") == username,
+                             code == 200 and matches_identity(read_identity(body), username, False),
                              f"状态码 {code}")
             else:
                 rejected_password = password
@@ -285,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         result.check(
             "ACC-521 同名重复创建后原账号口令不变",
-            relogin[0] == 200,
+            relogin[0] == 200 and matches_identity(read_identity(relogin[1]), username, False),
             f"状态码 {relogin[0]}",
         )
 
@@ -388,7 +415,7 @@ def main(argv: list[str] | None = None) -> int:
         f"状态码 {sorted(code for code, _ in login_results)}",
     )
     signatures = {
-        identity_signature(json.loads(body))
+        identity_signature(read_identity(body))
         for code, body in login_results
         if code == 200 and body.startswith("{")
     }
@@ -448,14 +475,13 @@ def main(argv: list[str] | None = None) -> int:
         print("-" * 60)
         print(f"通过 {len(result.checks) - result.failed} 项，失败 {result.failed} 项")
         return 1
-    identity = json.loads(login[1])
+    identity = read_identity(login[1])
     if args.skip_setup:
         business_ready = identity.get("workspace", {}).get("kind") == "business"
     result.check(
         "ACC-520 登录返回身份、工作区、店铺与来源",
-        identity.get("username") == username
-        and identity.get("role_label") == "管理员"
-        and matches_workspace(identity, business_ready),
+        matches_identity(identity, username, business_ready)
+        and all(code == 200 and read_identity(body) == identity for code, body in login_results),
         json.dumps(identity, ensure_ascii=False)[:200],
     )
 
@@ -476,7 +502,8 @@ def main(argv: list[str] | None = None) -> int:
     if payloads:
         result.check(
             "ACC-525 会话符合业务显式配置" if business_ready else "ACC-525 站点 US、币种 USD、店铺 US-01",
-            all(code == 200 and matches_workspace(json.loads(body), business_ready)
+            all(code == 200 and read_identity(body) == identity
+                and matches_workspace(identity, business_ready)
                 for _, code, body in payloads),
         )
 
@@ -498,7 +525,8 @@ def main(argv: list[str] | None = None) -> int:
         method="POST",
         payload={"username": username, "password": args.password},
     )
-    result.check("ACC-523 原口令重新登录仍成功", again[0] == 200, f"状态码 {again[0]}")
+    result.check("ACC-523 原口令重新登录且身份不变",
+                 again[0] == 200 and read_identity(again[1]) == identity, f"状态码 {again[0]}")
 
     if args.restart_command:
         # ACC-524：重启服务后原账号仍可登录，已退出的会话仍被拒。
@@ -551,7 +579,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         result.check(
             "ACC-524 重启后原账号用原口令登录成功",
-            after[0] == 200,
+            after[0] == 200 and bool(identity) and read_identity(after[1]) == identity,
             f"状态码 {after[0]} {after[1].strip()[:120]}",
         )
 

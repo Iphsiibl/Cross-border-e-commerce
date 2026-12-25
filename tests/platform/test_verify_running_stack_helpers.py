@@ -111,9 +111,10 @@ def test_main_checks_both_passwords(monkeypatch, accept_loser):
     paths = []
     candidates = []
     logins = []
-    identity = dict(username="e2e-admin", role_label="管理员", source="演示",
-                    workspace={"kind_label": "演示", "code": "DEMO"},
-                    shop={"code": "US-01", "site": "US", "currency": "USD"})
+    identity = dict(username="e2e-admin", role="admin", role_label="管理员", source="演示",
+                    workspace={"kind": "demo", "kind_label": "演示", "code": "DEMO"},
+                    shop={"code": "US-01", "site": "US", "currency": "USD",
+                          "timezone": "America/Los_Angeles"})
 
     def call(self, path, *, payload=None, headers=None, **kwargs):
         paths.append(path)
@@ -153,11 +154,24 @@ def test_main_checks_both_passwords(monkeypatch, accept_loser):
     assert code == int(accept_loser)
 
 
-@pytest.mark.parametrize("mode", ["business", "mismatch", "repeat", "empty"])
-def test_main_workspace_and_skip_setup(monkeypatch, mode):
+@pytest.mark.parametrize("mode,changed", [
+    ("mismatch", None), ("empty", None),
+    *((mode, field) for mode in ("business", "repeat") for field in
+      (None, "username", "role", "workspace.code", "shop.code", "shop.currency", "source", "html")),
+])
+def test_main_workspace_and_skip_setup(monkeypatch, mode, changed):
     business = mode in ("business", "mismatch")
     paths = []
     args = ["--password", "Synthetic-2026"]
+    restarted = False
+
+    def restart(*args, **kwargs):
+        nonlocal restarted
+        restarted = True
+        return stack.subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(stack.subprocess, "run", restart)
+    args.extend(["--restart-command", "mock-restart"])
     if not business:
         args.append("--skip-setup")
     values = dict(WORKSPACE_CODE="B01", WORKSPACE_NAME="Synthetic", SHOP_CODE="GB-01",
@@ -173,7 +187,7 @@ def test_main_workspace_and_skip_setup(monkeypatch, mode):
         if business else dict(kind="demo", kind_label="演示", code="DEMO"),
         shop=dict(code="GB-01", site="GB", timezone="Europe/London",
                   currency="EUR" if mode == "mismatch" else "GBP")
-        if business else dict(code="US-01", site="US", currency="USD"),
+        if business else dict(code="US-01", site="US", currency="USD", timezone="America/Los_Angeles"),
         source="fixture" if business else "演示",
     )
 
@@ -188,6 +202,14 @@ def test_main_workspace_and_skip_setup(monkeypatch, mode):
         if path == "/api/auth/login":
             if payload == dict(username=identity["username"], password=args[1]):
                 self.active = True
+                if restarted and changed:
+                    if changed == "html":
+                        return 200, "<html>unavailable</html>", {}
+                    altered = json.loads(json.dumps(identity))
+                    parent, _, key = changed.rpartition(".")
+                    target = altered[parent] if parent else altered
+                    target[key] = "EUR" if key == "currency" else "different"
+                    return 200, json.dumps(altered), {}
                 return 200, json.dumps(identity), {}
             return 401, "{}", {}
         if path == "/api/session":
@@ -206,8 +228,10 @@ def test_main_workspace_and_skip_setup(monkeypatch, mode):
     if mode == "empty":
         assert "/api/auth/login" not in paths
         assert code != 0
-    elif mode == "mismatch":
+    elif mode == "mismatch" or changed:
+        assert restarted
         assert code == 1
     else:
+        assert restarted
         assert "/api/auth/logout" in paths
         assert code == 0

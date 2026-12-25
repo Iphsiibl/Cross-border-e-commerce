@@ -86,17 +86,29 @@ docker compose -p m1-t601 -f deploy/compose/compose.yaml up -d --build
 docker network create --internal m1t601-iso-net
 docker run -d --name m1t601-iso-db --network m1t601-iso-net `
   -e POSTGRES_DB=iso_db -e POSTGRES_USER=iso_user -e POSTGRES_PASSWORD=iso_synthetic_pw postgres:17-alpine
+$deadline = (Get-Date).AddSeconds(60)
+do {
+  docker exec m1t601-iso-db pg_isready -h 127.0.0.1 -U iso_user -d iso_db
+  if ($LASTEXITCODE -eq 0) { break }
+  if ((Get-Date) -ge $deadline) { throw '数据库启动超时' }
+  Start-Sleep -Seconds 1
+} while ($true)
 docker run -d --name m1t601-iso-app --network m1t601-iso-net `
   -e PLATFORM_DB_ENGINE=postgresql -e PLATFORM_DB_HOST=m1t601-iso-db -e PLATFORM_DB_PORT=5432 `
   -e PLATFORM_DB_NAME=iso_db -e PLATFORM_DB_USER=iso_user -e PLATFORM_DB_PASSWORD=iso_synthetic_pw `
   -e PLATFORM_SECRET_KEY=iso-synthetic-key -e PLATFORM_ALLOWED_HOSTS=127.0.0.1,localhost,[::1],m1t601-iso-app `
   m1-t601-app
 docker run --rm --network m1t601-iso-net `
-  -v "${PWD}:/work:ro" m1t601-app python /work/tests/platform/verify_running_stack.py `
+  -v "${PWD}:/work:ro" m1-t601-app python /work/tests/platform/verify_running_stack.py `
   --base-url http://m1t601-iso-app:8000 --username iso-admin --password Iso-Synthetic-Test-2026
 ```
 
-清理：`docker rm -f m1t601-iso-app m1t601-iso-db; docker network rm m1t601-iso-net`。
+清理容器和临时数据库卷后移除网络。
+
+```powershell
+docker rm -fv m1t601-iso-app m1t601-iso-db
+docker network rm m1t601-iso-net
+```
 
 停止并清理：
 
