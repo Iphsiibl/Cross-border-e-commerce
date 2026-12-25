@@ -710,3 +710,14 @@ tasks:
     verify: |-
       python -m pytest -q tests/service/evidence
       完成标准：全部关联 ACC 通过。逐条比对命中来源与正文支持性，伪造引用或无依据承诺被拦截，缺证据列待补材料并转人工。
+  T-601:
+    title: 交付本机一键启动与首次管理员创建登录会话
+    status: TODO
+    accepts: [ACC-520, ACC-521, ACC-522, ACC-523, ACC-524, ACC-525, ACC-526]
+    depends_on: []
+    write_scope: [apps/platform, deploy/compose, tests/platform]
+    questions: [Q-013, Q-027]
+    verify: |-
+      python -m pytest -q tests/platform
+      python -m pytest -q
+      完成标准：全部关联 ACC 通过。真实用 Docker Compose 一键启动本机服务并确认仅回环可访问；首次创建本地管理员并以原口令登录，页面标明身份、工作区、店铺与来源；重复创建、并发创建、错口令、未登录直达、退出后旧会话失效、重启后旧会话失效与浏览器语言变化分别按 ACC 判定。断网复跑全流程并确认无外部请求。全仓回归通过，V1.0 既有 FR、ACC、测试与证据未被改动。
