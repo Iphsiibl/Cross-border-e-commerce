@@ -8,7 +8,9 @@ from __future__ import annotations
 import logging
 import re
 import socket
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -17,11 +19,22 @@ from platform_helpers import login_payload, setup_payload
 REPO_DIR = Path(__file__).resolve().parents[2]
 WEB_DIR = REPO_DIR / "apps" / "platform" / "web"
 LOOPBACK = {"127.0.0.1", "::1", "localhost", "0.0.0.0"}
-EXTERNAL_URL = re.compile(
-    r"""(?:https?://|(?<=['"`])//)(?=[^/\s'"`])"""
-    r"""(?!(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?:[/?#\s'"`)]|$))""",
+RESOURCE_URL = re.compile(
+    r"""(?:https?:|(?:^|['"`]|\burl\(|@import\s+|\b(?:src|href)\s*=)\s*)"""
+    r"""(?P<address>//[^\s'"`<>()]+)""",
     re.IGNORECASE,
 )
+
+
+def _has_external_url(text: str) -> bool:
+    for match in RESOURCE_URL.finditer(text):
+        try:
+            address = urlsplit(match["address"])
+            if address.username is not None or address.hostname not in {"localhost", "127.0.0.1", "::1"}:
+                return True
+        except ValueError:
+            return True
+    return False
 
 
 def _web_files() -> list[Path]:
@@ -40,6 +53,38 @@ def _strip_js_line_comments(text: str) -> str:
         re.DOTALL,
     )
     return tokens.sub(lambda m: " " if m.lastgroup == "comment" else m[0], text)
+
+
+def _css_text(text: str) -> str:
+    tokens = re.compile(
+        r"""'(?:\\.|[^'\\])*'|"(?:\\.|[^"\\])*"|(?P<comment>/\*.*?\*/)""",
+        re.DOTALL,
+    )
+    return tokens.sub(lambda m: " " if m.lastgroup == "comment" else m[0], text)
+
+
+class _Page(HTMLParser):
+    """保留已解码的属性值，按所在标签处理内嵌代码。"""
+
+    def __init__(self):
+        super().__init__()
+        self.parts: list[str] = []
+
+    def handle_starttag(self, tag, attrs):
+        for name, value in attrs:
+            if not value:
+                continue
+            if name in {"srcset", "imagesrcset"}:
+                self.parts.extend(value.split(","))
+            else:
+                self.parts.append(_css_text(value) if name == "style" else value)
+
+    def handle_data(self, data):
+        if self.cdata_elem == "script":
+            data = _strip_js_line_comments(data)
+        elif self.cdata_elem == "style":
+            data = _css_text(data)
+        self.parts.append(data)
 
 
 # 构建包中的 XML 命名空间、Vue 错误说明及 Element Plus 弃用提示不加载资源。
@@ -100,7 +145,7 @@ def test_server_logs_contain_no_external_domain(client, caplog):
     logged = "\n".join(
         f"{record.name} {record.getMessage()}" for record in caplog.records
     )
-    assert not EXTERNAL_URL.search(logged), logged
+    assert not _has_external_url(logged), logged
     for token in ("api.openai.com", "anthropic.com", "http://", "https://"):
         if token in ("http://", "https://"):
             continue
@@ -144,13 +189,54 @@ def test_external_resource_survives_comment_removal(snippet):
     ('/* "//cdn.invalid/img" */ const a = "/img"', False),
 ])
 def test_external_host_boundary(snippet, external):
-    assert bool(EXTERNAL_URL.search(_strip_js_line_comments(snippet))) == external
+    assert _has_external_url(_strip_js_line_comments(snippet)) == external
 
 
 def test_offline_example_uses_compose_image():
     readme = (WEB_DIR.parent / "README.md").read_text(encoding="utf-8")
     example = readme.split("docker network create --internal", 1)[1].split("```", 1)[0]
     assert re.findall(r"\b[\w-]+-app(?=\n| python )", example) == ["m1-t601-app"] * 2
+
+
+@pytest.mark.parametrize("suffix,snippet,external", [
+    ("vue", '<img src=" //cdn.invalid/file">', True),
+    ("vue", '<img src=//cdn.invalid/a>', True),
+    ("vue", '<style>.hero{background:url(//cdn.invalid/img)}</style>', True),
+    ("vue", '<img src="//localhost:8001/logo.svg">', False),
+    ("vue", '<img src="http://[::1]:8001/a">', False),
+    ("vue", '<img src="https://localhost.invalid/img">', True),
+    ("vue", '<script setup>// ignore //cdn.invalid/a\n</script><template>'
+            '<img :src="\'//cdn.invalid/b\'"></template>', True),
+    ("vue", '<!-- <img src="//cdn.invalid/a"> --><style>/* url(//cdn.invalid/a) */</style>'
+            '<script>// fetch("https://cdn.invalid")\n</script>', False),
+    ("html", "<LINK HREF = '  //CDN.invalid/x.css'>", True),
+    ("html", '<source srcset="/a 1x, //cdn.invalid/b 2x">', True),
+    ("html", '<img src="&#47;&#47;cdn.invalid/img">', True),
+    ("html", '<img src=//127.0.0.1:8080/a>', False),
+    ("html", '<img src="//localhost:80@cdn.invalid/img">', True),
+    ("html", '<img src="/assets/logo.svg"><a href="#local">local</a>', False),
+    ("css", "@import '  //cdn.invalid/theme.css';", True),
+    ("css", "a{background:URL(  //[::1]:8080/a)}", False),
+    ("css", '/* url(https://cdn.invalid/img) */ a{background:url(/img)}', False),
+    ("css", 'a{content:"/*";background:url(//cdn.invalid/logo)} /* note */', True),
+    ("vue", '<img src="//localhost/a"><img src="//cdn.invalid/b">', True),
+    ("vue", '<style>/* note */ a{background:url( "//localhost:8001/icon" )}</style>', False),
+    ("html", '<img src="//cdn.invalid@localhost:8001/a">', True),
+    ("html", '<script src="//cdn.invalid/a.js"></script>', True),
+    ("html", '<img src="//localhost.invalid:8001/logo.svg">', True),
+    ("html", '<img src="//localhost:8001/logo.svg">', False),
+    ("js", 'const src = "  //cdn.invalid/a";', True),
+    ("js", 'const note = "text // separator"; // https://cdn.invalid/a', False),
+])
+def test_page_resource_boundary(tmp_path, monkeypatch, suffix, snippet, external):
+    page = tmp_path / f"sample.{suffix}"
+    page.write_text(snippet, encoding="utf-8")
+    monkeypatch.setattr(__name__ + "._web_files", lambda: [page])
+    if external:
+        with pytest.raises(AssertionError, match=page.name):
+            test_page_references_no_external_static_resource()
+    else:
+        test_page_references_no_external_static_resource()
 
 
 def test_page_references_no_external_static_resource():
@@ -160,16 +246,21 @@ def test_page_references_no_external_static_resource():
         if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".ico", ".woff", ".woff2"}:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        if path.suffix.lower() in {".js", ".vue"}:
+        suffix = path.suffix.lower()
+        if suffix in {".vue", ".html", ".svg"}:
+            page = _Page()
+            page.feed(text)
+            page.close()
+            assert not any(_has_external_url(part) for part in page.parts), path
+            checked += 1
+            continue
+        if suffix in {".js", ".mjs", ".ts"}:
             text = _strip_js_line_comments(text)
         if path.is_relative_to(WEB_DIR / "dist") and path.suffix == ".js":
             text = LIBRARY_METADATA.sub("", text)
-        if path.suffix == ".css":
-            text = text.replace("xmlns='http://www.w3.org/2000/svg'", "")
-        assert not EXTERNAL_URL.search(text), path
-        assert not re.search(r"""(?:src\s*=|href\s*=|url\()\s*['"`]?//""", text, re.I), path
-        assert "src=\"//" not in text, path
-        assert "href=\"//" not in text, path
+        if suffix == ".css":
+            text = _css_text(text).replace("xmlns='http://www.w3.org/2000/svg'", "")
+        assert not _has_external_url(text), path
         checked += 1
     assert checked > 0
 
@@ -180,7 +271,7 @@ def test_built_page_is_local_only():
     if not index.is_file():
         pytest.skip("前端尚未构建，跳过构建产物检查。")
     text = index.read_text(encoding="utf-8")
-    assert not EXTERNAL_URL.search(text)
+    assert not _has_external_url(text)
     assert "/static/assets/" in text
 
 
