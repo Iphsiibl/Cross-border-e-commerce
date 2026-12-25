@@ -29,7 +29,22 @@ def _web_files() -> list[Path]:
 
 
 def _strip_js_line_comments(text: str) -> str:
-    return "\n".join(line.split("//")[0] for line in text.splitlines())
+    # 优先保留带转义的字符串及模板，冒号后的 // 也可能属于未加引号的 URL。
+    tokens = re.compile(
+        r"""'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`"""
+        r"|(?P<comment>/\*.*?\*/|(?<!:)//[^\n]*)",
+        re.DOTALL,
+    )
+    return tokens.sub(lambda m: " " if m.lastgroup == "comment" else m[0], text)
+
+
+# 构建包中的 XML 命名空间、Vue 错误说明及 Element Plus 弃用提示不加载资源。
+LIBRARY_METADATA = re.compile(
+    r'(?:xmlns:|"xmlns:xlink":|var \w+=|,\w+=)`http://www\.w3\.org/(?:2000/svg|1998/Math/MathML|1999/xlink)`'
+    r"|do not use empty fragment here for https://github\.com/vuejs/vue-next/pull/2485"
+    r"|\w+=`https://vuejs\.org/error-reference/#runtime-\$\{\w+\}`"
+    r"|ref:`https://element-plus\.org/(?:en-US|zh-CN)/component/[\w.#-]+`"
+)
 
 
 @pytest.mark.django_db
@@ -99,6 +114,19 @@ def test_no_token_or_model_client_is_configured():
             assert not getattr(settings, name)
 
 
+@pytest.mark.parametrize("snippet", [
+    'const url = "https://cdn.invalid/app.js"; // comment',
+    "fetch('http://cdn.invalid/file')",
+    "const url = `https://cdn.invalid/${name}`",
+    '<img src="//cdn.invalid/icon.png">',
+    '.hero { background: url(https://cdn.invalid/photo.png) }',
+])
+def test_external_resource_survives_comment_removal(snippet):
+    cleaned = _strip_js_line_comments(snippet + "\n// https://comment.invalid/")
+    assert "cdn.invalid" in cleaned
+    assert "comment.invalid" not in cleaned
+
+
 def test_page_references_no_external_static_resource():
     """前端源码与构建产物都不引用任何外部静态资源地址。"""
     checked = 0
@@ -106,9 +134,14 @@ def test_page_references_no_external_static_resource():
         if path.suffix.lower() in {".png", ".jpg", ".jpeg", ".gif", ".ico", ".woff", ".woff2"}:
             continue
         text = path.read_text(encoding="utf-8", errors="ignore")
-        if path.suffix.lower() in {".js", ".vue", ".css"}:
+        if path.suffix.lower() in {".js", ".vue"}:
             text = _strip_js_line_comments(text)
+        if path.is_relative_to(WEB_DIR / "dist") and path.suffix == ".js":
+            text = LIBRARY_METADATA.sub("", text)
+        if path.suffix == ".css":
+            text = text.replace("xmlns='http://www.w3.org/2000/svg'", "")
         assert not EXTERNAL_URL.search(text), path
+        assert not re.search(r"""(?:src\s*=|href\s*=|url\()\s*['"`]?//""", text, re.I), path
         assert "src=\"//" not in text, path
         assert "href=\"//" not in text, path
         checked += 1

@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 import http.cookiejar
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -110,12 +111,41 @@ def identity_signature(payload: dict) -> tuple:
     )
 
 
+def matches_workspace(identity: dict, business: bool) -> bool:
+    workspace = identity.get("workspace") or {}
+    shop = identity.get("shop") or {}
+    if not business:
+        return (
+            workspace.get("kind_label") == "演示"
+            and workspace.get("code") == "DEMO"
+            and shop.get("code") == "US-01"
+            and shop.get("site") == "US"
+            and shop.get("currency") == "USD"
+            and identity.get("source") == "演示"
+        )
+    actual = {
+        "WORKSPACE_CODE": workspace.get("code"),
+        "WORKSPACE_NAME": workspace.get("display_name"),
+        "SHOP_CODE": shop.get("code"),
+        "SITE": shop.get("site"),
+        "TIMEZONE": shop.get("timezone"),
+        "CURRENCY": shop.get("currency"),
+        "SOURCE_LABEL": identity.get("source"),
+    }
+    return (
+        workspace.get("kind") == "business"
+        and workspace.get("kind_label") == "业务"
+        and all(value and value == os.getenv("PLATFORM_BUSINESS_" + key, "").strip()
+                for key, value in actual.items())
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="本机平台真实服务验收")
     parser.add_argument("--base-url", default="http://127.0.0.1:8011")
     parser.add_argument("--username", default="e2e-admin")
     parser.add_argument("--password", required=True)
-    parser.add_argument("--skip-setup", action="store_true", help="跳过并发创建检查")
+    parser.add_argument("--skip-setup", action="store_true", help="仅验证已有账号，不发起任何创建请求")
     parser.add_argument("--health-attempts", type=int, default=30, help="等待实例就绪的最大次数")
     parser.add_argument("--restart-command", default="", help="可选：重启服务的命令，用于验证重启后的会话与账号")
     args = parser.parse_args(argv)
@@ -139,32 +169,40 @@ def main(argv: list[str] | None = None) -> int:
     status, body, _ = client.call("/api/setup/status")
     result.check("查询首次创建入口状态", status == 200, body.strip())
 
-    # 业务工作区取值未确认（Q-231）：缺配置时创建被拒，不写入默认业务事实。
-    # 这项必须在本机还没有管理员时验证，因此放在并发创建之前。
-    business = client.call(
-        "/api/setup",
-        method="POST",
-        payload={
-            "username": f"{args.username}-biz",
-            "password": args.password,
-            "workspace_kind": "business",
-        },
-    )
-    business_body = json.loads(business[1]) if business[1].startswith("{") else {}
-    business_ready = business[0] == 201
-    if business_ready:
-        result.check(
-            "业务工作区按本机显式配置创建",
-            True,
-            json.dumps(business_body.get("workspace", {}), ensure_ascii=False)[:120],
-        )
-        username = f"{args.username}-biz"
+    if status != 200:
+        return 1
+    business_ready = False
+    if args.skip_setup:
+        if json.loads(body).get("admin_exists") is not True:
+            print("跳过创建需要已有管理员，未执行登录验证。")
+            return 2
     else:
-        result.check(
-            "业务工作区缺配置时创建被拒且不写入默认业务事实",
-            business[0] == 400 and business_body.get("code") == "workspace_not_configured",
-            f"状态码 {business[0]} {business_body.get('code')}",
+        # 业务工作区取值未确认（Q-231）：缺配置时创建被拒，不写入默认业务事实。
+        # 这项必须在本机还没有管理员时验证，因此放在并发创建之前。
+        business = client.call(
+            "/api/setup",
+            method="POST",
+            payload={
+                "username": f"{args.username}-biz",
+                "password": args.password,
+                "workspace_kind": "business",
+            },
         )
+        business_body = json.loads(business[1]) if business[1].startswith("{") else {}
+        business_ready = business[0] == 201
+        if business_ready:
+            result.check(
+                "业务工作区按本机显式配置创建",
+                matches_workspace(business_body, True),
+                json.dumps(business_body.get("workspace", {}), ensure_ascii=False)[:120],
+            )
+            username = f"{args.username}-biz"
+        else:
+            result.check(
+                "业务工作区缺配置时创建被拒且不写入默认业务事实",
+                business[0] == 400 and business_body.get("code") == "workspace_not_configured",
+                f"状态码 {business[0]} {business_body.get('code')}",
+            )
 
     if not args.skip_setup and not business_ready:
         # ACC-521：两个创建请求同时到达。
@@ -300,22 +338,23 @@ def main(argv: list[str] | None = None) -> int:
                 f"登录状态码 {code}",
             )
 
-    # ACC-521：已有管理员后，异名创建同样被拒，不会建出第二个账号。
-    other = client.call(
-        "/api/setup",
-        method="POST",
-        payload={
-            "username": f"{args.username}-other",
-            "password": args.password,
-            "workspace_kind": "demo",
-        },
-    )
-    other_body = json.loads(other[1]) if other[1].startswith("{") else {}
-    result.check(
-        "ACC-521 已有管理员后异名创建也被拒",
-        other[0] == 409 and other_body.get("code") == "admin_exists",
-        f"状态码 {other[0]} {other_body.get('code')}",
-    )
+    if not args.skip_setup:
+        # ACC-521：已有管理员后，异名创建同样被拒，不会建出第二个账号。
+        other = client.call(
+            "/api/setup",
+            method="POST",
+            payload={
+                "username": f"{args.username}-other",
+                "password": args.password,
+                "workspace_kind": "demo",
+            },
+        )
+        other_body = json.loads(other[1]) if other[1].startswith("{") else {}
+        result.check(
+            "ACC-521 已有管理员后异名创建也被拒",
+            other[0] == 409 and other_body.get("code") == "admin_exists",
+            f"状态码 {other[0]} {other_body.get('code')}",
+        )
 
     # 并发登录：两个登录请求都成功且得到同一身份；不产生第二个账号。
     # 不对「同一时刻只有一个活动会话」设规则。
@@ -358,20 +397,21 @@ def main(argv: list[str] | None = None) -> int:
         len(signatures) == 1,
         str(signatures),
     )
-    after_login = client.call(
-        "/api/setup",
-        method="POST",
-        payload={
-            "username": f"{args.username}-after-login",
-            "password": args.password,
-            "workspace_kind": "demo",
-        },
-    )
-    result.check(
-        "并发登录后仍只有一个管理员",
-        after_login[0] == 409,
-        f"状态码 {after_login[0]}",
-    )
+    if not args.skip_setup:
+        after_login = client.call(
+            "/api/setup",
+            method="POST",
+            payload={
+                "username": f"{args.username}-after-login",
+                "password": args.password,
+                "workspace_kind": "demo",
+            },
+        )
+        result.check(
+            "并发登录后仍只有一个管理员",
+            after_login[0] == 409,
+            f"状态码 {after_login[0]}",
+        )
 
     # ACC-522：错口令被拒且不建立会话。
     wrong = client.call(
@@ -409,12 +449,13 @@ def main(argv: list[str] | None = None) -> int:
         print(f"通过 {len(result.checks) - result.failed} 项，失败 {result.failed} 项")
         return 1
     identity = json.loads(login[1])
+    if args.skip_setup:
+        business_ready = identity.get("workspace", {}).get("kind") == "business"
     result.check(
         "ACC-520 登录返回身份、工作区、店铺与来源",
-        identity["role_label"] == "管理员"
-        and identity["workspace"]["kind_label"] == "演示"
-        and identity["shop"]["code"] == "US-01"
-        and identity["source"] == "演示",
+        identity.get("username") == username
+        and identity.get("role_label") == "管理员"
+        and matches_workspace(identity, business_ready),
         json.dumps(identity, ensure_ascii=False)[:200],
     )
 
@@ -433,11 +474,10 @@ def main(argv: list[str] | None = None) -> int:
         " / ".join(f"{lang}:{code}" for lang, code, _ in payloads),
     )
     if payloads:
-        shop = json.loads(payloads[0][2])["shop"]
         result.check(
-            "ACC-525 站点 US、币种 USD、店铺 US-01",
-            shop["site"] == "US" and shop["currency"] == "USD" and shop["code"] == "US-01",
-            json.dumps(shop, ensure_ascii=False),
+            "ACC-525 会话符合业务显式配置" if business_ready else "ACC-525 站点 US、币种 USD、店铺 US-01",
+            all(code == 200 and matches_workspace(json.loads(body), business_ready)
+                for _, code, body in payloads),
         )
 
     # ACC-523：退出后旧会话标识被拒，账号仍可用原口令登录。

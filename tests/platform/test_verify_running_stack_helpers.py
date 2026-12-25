@@ -112,7 +112,8 @@ def test_main_checks_both_passwords(monkeypatch, accept_loser):
     candidates = []
     logins = []
     identity = dict(username="e2e-admin", role_label="管理员", source="演示",
-                    workspace={"kind_label": "演示"}, shop={"code": "US-01", "site": "US", "currency": "USD"})
+                    workspace={"kind_label": "演示", "code": "DEMO"},
+                    shop={"code": "US-01", "site": "US", "currency": "USD"})
 
     def call(self, path, *, payload=None, headers=None, **kwargs):
         paths.append(path)
@@ -150,3 +151,63 @@ def test_main_checks_both_passwords(monkeypatch, accept_loser):
     assert set(candidates) <= set(logins)
     assert paths[:3] == ["/api/health", "/api/health", "/"]
     assert code == int(accept_loser)
+
+
+@pytest.mark.parametrize("mode", ["business", "mismatch", "repeat", "empty"])
+def test_main_workspace_and_skip_setup(monkeypatch, mode):
+    business = mode in ("business", "mismatch")
+    paths = []
+    args = ["--password", "Synthetic-2026"]
+    if not business:
+        args.append("--skip-setup")
+    values = dict(WORKSPACE_CODE="B01", WORKSPACE_NAME="Synthetic", SHOP_CODE="GB-01",
+                  SITE="GB", TIMEZONE="Europe/London", CURRENCY="GBP", SOURCE_LABEL="fixture")
+    for key, value in values.items():
+        if business:
+            monkeypatch.setenv("PLATFORM_BUSINESS_" + key, value)
+        else:
+            monkeypatch.delenv("PLATFORM_BUSINESS_" + key, raising=False)
+    identity = dict(
+        username="e2e-admin-biz" if business else "e2e-admin", role="admin", role_label="管理员",
+        workspace=dict(kind="business", kind_label="业务", code="B01", display_name="Synthetic")
+        if business else dict(kind="demo", kind_label="演示", code="DEMO"),
+        shop=dict(code="GB-01", site="GB", timezone="Europe/London",
+                  currency="EUR" if mode == "mismatch" else "GBP")
+        if business else dict(code="US-01", site="US", currency="USD"),
+        source="fixture" if business else "演示",
+    )
+
+    def call(self, path, *, payload=None, **kwargs):
+        paths.append(path)
+        if path == "/api/setup/status":
+            return 200, json.dumps({"setup_required": mode != "repeat", "admin_exists": mode == "repeat"}), {}
+        if path == "/api/setup":
+            if business and payload["workspace_kind"] == "business":
+                return 201, json.dumps(identity), {}
+            return 409, '{"code":"admin_exists"}', {}
+        if path == "/api/auth/login":
+            if payload == dict(username=identity["username"], password=args[1]):
+                self.active = True
+                return 200, json.dumps(identity), {}
+            return 401, "{}", {}
+        if path == "/api/session":
+            if getattr(self, "active", False):
+                return 200, json.dumps(identity), {}
+            return 401, "{}", {}
+        if path == "/api/auth/logout":
+            self.active = False
+        return 200, "{}", {}
+
+    monkeypatch.setattr(stack.Client, "call", call)
+    monkeypatch.setattr(stack.Client, "cookie", lambda self, name: "test")
+    code = stack.main(args)
+    if not business:
+        assert "/api/setup" not in paths
+    if mode == "empty":
+        assert "/api/auth/login" not in paths
+        assert code != 0
+    elif mode == "mismatch":
+        assert code == 1
+    else:
+        assert "/api/auth/logout" in paths
+        assert code == 0
