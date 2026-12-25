@@ -270,21 +270,46 @@ tasks:
       完成标准：全部关联 ACC 通过。按 selection_score_v1.0 从原始指标得到 73.5、B、go，核对各分段端点、样本下限和并发一致性，六组边界等级和动作逐一匹配，缺维度或越界不出有效总分。
   T-208:
     title: 路由单工具查询
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 两轮独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 31dd17c，含 29d5320 实现与 708101a 修复）；未推送远端、未标 DONE。
+      python -m pytest -q tests/research/tools，49 项通过。合并后 python -m pytest -q tests/research 1006 项通过，python -m pytest -q 全仓 3453 项通过。
+      ACC-008 九类单工具意图分别只调用目标工具并返回结构化结果而非自然语言文本；ACC-102 工具抛异常与不在映射内的意图均降级为通用问答并标明原因、保留原始输入；补充边界与并发幂等用例。
+      遗留：路由透传 additional_params 离线路径键的口径未收敛，见 open-questions-02.md Q-208。
     accepts: [ACC-008, ACC-102]
     depends_on: [T-202, T-203, T-204, T-205, T-206, T-207]
     write_scope: [src/research/tools, tests/research/tools]
     questions: [Q-003]
+    tests:
+      - tests/research/tools/test_acc008_single_tool_routing.py
+      - tests/research/tools/test_acc102_degradation.py
+      - tests/research/tools/test_routing_boundaries.py
+      - tests/research/tools/test_routing_concurrency.py
     verify: |-
       python -m pytest -q tests/research/tools
       完成标准：全部关联 ACC 通过。九类工具意图分别只调用目标工具，失败及未知映射回退问答并标明原因。
   T-209:
     title: 编排九阶段调研并生成报告
-    status: TODO
+    status: IN_REVIEW
+    evidence: |-
+      2026-12-25 独立复核通过后，由协调方统一以 --no-ff 合入本地 main（合并提交 667cf42，含 d9f7bf0 实现）；未推送远端、未标 DONE。
+      python -m pytest -q tests/research/pipeline，43 项通过。合并后 python -m pytest -q tests/research 1006 项通过，python -m pytest -q 全仓 3453 项通过。
+      ACC-002 九阶段依次完成并生成含执行摘要与下一步建议的 Markdown 报告；ACC-007 十个章节标题、结论行四列与趋势章节只描述样本序列；ACC-021 类目穿透工具抛异常后其余八个阶段继续且该阶段标失败；ACC-103、ACC-104 趋势下行与利润率 24.99% 时提前终止并输出建议、后续阶段跳过；ACC-105 复用 ASIN 列表且缺售价成本时输出补充请求；ACC-124、ACC-125 报告生成失败降级为 JSON 汇总且终止结果报告标跳过与建议；ACC-138 复现 selection_score_v1.0、73.5、B、go 及趋势源不可用回退。
+      遗留：报告语言固定中文与 FR-013 的偏差、在线 LLM 接入与准入口径未收敛，见 open-questions-02.md Q-209、Q-210、Q-211。
     accepts: [ACC-002, ACC-021, ACC-103, ACC-104, ACC-105, ACC-007, ACC-124, ACC-125, ACC-138]
     depends_on: [T-203, T-204, T-205, T-206, T-207]
     write_scope: [src/research/pipeline, tests/research/pipeline]
     questions: [Q-008, Q-016, Q-017, Q-018, Q-019, Q-041]
+    tests:
+      - tests/research/pipeline/test_acc002_full_pipeline.py
+      - tests/research/pipeline/test_acc007_report.py
+      - tests/research/pipeline/test_acc021_tool_failure.py
+      - tests/research/pipeline/test_acc103_104_125_termination.py
+      - tests/research/pipeline/test_acc105_asin_and_missing_inputs.py
+      - tests/research/pipeline/test_acc124_125_report_degradation.py
+      - tests/research/pipeline/test_acc138_score_integration.py
+      - tests/research/pipeline/test_pipeline_boundaries.py
+      - tests/research/pipeline/test_pipeline_concurrency.py
     verify: |-
       python -m pytest -q tests/research/pipeline
       完成标准：全部关联 ACC 通过。按 selection_score_v1.0 跑完九阶段并复现 73.5、B、go，复用 ASIN，核对提前终止、单工具失败与报告降级。
