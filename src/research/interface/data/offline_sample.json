@@ -1,0 +1,66 @@
+{
+  "version": "research_interface_offline_v1",
+  "source": "离线样本（合成脱敏数据）",
+  "keyword": "宠物饮水机",
+  "site": "US",
+  "data_updated_at": "2025-12-01T00:00:00Z",
+  "note": "T-210 双端交互的固定离线样本。趋势、利润与寻源口径沿用已确认的 ACC-135／136／137 离线算例；竞品、评论、类目、关键词与供应商样本复用包内已验收的授权离线样本，本文件不重复收录。",
+  "trend": {
+    "months": 24,
+    "start_month": "2024-01",
+    "end_month": "2025-12",
+    "data_source": "Google Trends（离线样本）",
+    "series": {
+      "default": {
+        "first_half_mean": "50",
+        "second_half_mean": "55"
+      },
+      "trend_down": {
+        "first_half_mean": "50",
+        "second_half_mean": "40"
+      }
+    }
+  },
+  "margin": {
+    "price": "40",
+    "cost": "12",
+    "size_tier": "小号标准",
+    "category": "家居厨房",
+    "shipping_fee": "3.25",
+    "tax_rate": "0.0625",
+    "storage_fee": "1",
+    "effective_on": "2026-06-01",
+    "example": false
+  },
+  "fee_table": {
+    "version": "us-fba-2026.1",
+    "source": "离线样本（合成脱敏数据）",
+    "entries": [
+      {
+        "site": "US",
+        "category": "家居厨房",
+        "size_tier": "小号标准",
+        "effective_from": "2026-01-01",
+        "effective_to": "2026-12-31",
+        "fulfillment_fee": "5.00"
+      }
+    ]
+  },
+  "sourcing": {
+    "product_name": "宠物饮水机",
+    "platform": "Alibaba",
+    "moq": 200,
+    "price_range": {
+      "min": "0",
+      "max": "10",
+      "currency": "USD"
+    },
+    "requirement": {
+      "product_name": "宠物饮水机",
+      "spec": "2L",
+      "target_price": "10",
+      "quantity": 200,
+      "target_currency": "USD"
+    }
+  }
+}
