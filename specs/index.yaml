@@ -607,7 +607,7 @@ tasks:
       完成标准：全部关联 ACC 通过。本机 HTTP 验证角色、版本及适用性过滤，精确和语义检索均命中。两个查询占满时第三个排队超过五秒返回 429 和 Retry-After，未执行查询。
   T-505:
     title: 验证引用与答复依据
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-512, ACC-513, ACC-514, ACC-515, ACC-516]
     depends_on: [T-501, T-504]
     write_scope: [src/service/evidence, tests/service/evidence]
