@@ -85,7 +85,8 @@ def test_concurrent_normal_termination_and_failure_runs_do_not_share_state(tmp_p
     for result in failure_results:
         stages = {stage.key: stage for stage in result.stages}
         assert stages[StageKey.CATEGORY].status is StageStatus.FAILED
-        assert "并发样本类目穿透失败" in stages[StageKey.CATEGORY].degradation_note
+        assert stages[StageKey.CATEGORY].degradation_note == "类目穿透工具执行失败，已降级，其余阶段继续执行"
+        assert "并发样本类目穿透失败" not in stages[StageKey.CATEGORY].degradation_note
         assert result.termination is None
         assert sum(
             1 for stage in result.stages if stage.status is StageStatus.COMPLETED

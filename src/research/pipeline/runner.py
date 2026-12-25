@@ -399,10 +399,11 @@ def run_research_pipeline(
         emit("stage_started", key, StageStatus.RUNNING)
         try:
             result = stage_call(key)
-        except Exception as exc:  # noqa: BLE001 - 单工具失败降级，不中断流程
+        except Exception:  # noqa: BLE001 - 工具异常可能包含内部配置，只发布阶段和处理结果
             note = (
-                f"工具执行失败（{type(exc).__name__}）：{exc}；"
-                "已降级，其余阶段继续执行"
+                f"{key.value} failed. Remaining stages will continue."
+                if language == "en"
+                else f"{STAGE_LABELS[key]}工具执行失败，已降级，其余阶段继续执行"
             )
             record = StageRecord(
                 key=key,

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from research.pipeline import (
     DEFAULT_PIPELINE_TOOLS,
     StageKey,
@@ -11,6 +13,31 @@ from research.pipeline import (
     run_research_pipeline,
 )
 from pipeline_support import KEYWORD, SITE, build_sample, report_section
+
+
+@pytest.mark.parametrize("language", ["zh", "en"])
+@pytest.mark.parametrize("fallback", [False, True])
+def test_stage_failure_keeps_internal_details_out_of_events_and_reports(
+    tmp_path, language, fallback
+):
+    marker = "private-test-configuration-7319"
+    events = []
+
+    def fail(**kwargs):
+        raise RuntimeError(marker)
+
+    result = run_research_pipeline(
+        KEYWORD, SITE, sample=build_sample(tmp_path), language=language,
+        tools=replace(DEFAULT_PIPELINE_TOOLS, profit=fail),
+        on_event=events.append, report_generator=(lambda ctx: "") if fallback else None,
+    )
+    failed = next(event for event in events if event.event == "stage_failed")
+    assert failed.stage_key is StageKey.PROFIT
+    assert failed.note and marker not in failed.note
+    assert marker not in str(result.to_dict())
+    assert marker not in result.report
+    assert result.degraded is fallback
+    assert result.stages[-1].status is StageStatus.COMPLETED
 
 
 def test_acc021_category_tool_exception_marks_failed_with_note_and_continues(tmp_path):
@@ -27,7 +54,8 @@ def test_acc021_category_tool_exception_marks_failed_with_note_and_continues(tmp
     assert category.status is StageStatus.FAILED
     assert category.result is None
     assert category.degradation_note is not None
-    assert "类目穿透示例服务不可用" in category.degradation_note
+    assert category.degradation_note == "类目穿透工具执行失败，已降级，其余阶段继续执行"
+    assert "类目穿透示例服务不可用" not in str(result.to_dict())
     assert "降级" in category.degradation_note
 
     completed = [
@@ -44,7 +72,7 @@ def test_acc021_category_tool_exception_marks_failed_with_note_and_continues(tmp
     assert result.degraded is False
     assert "失败" in report_section(result.report, "执行摘要")
     assert "类目穿透：失败" in result.report
-    assert "类目穿透示例服务不可用" in result.report
+    assert category.degradation_note in result.report
 
 
 def test_acc021_termination_reason_is_not_trend_down_for_tool_failure(tmp_path):
