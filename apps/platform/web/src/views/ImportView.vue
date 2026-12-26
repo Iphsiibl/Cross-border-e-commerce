@@ -2,13 +2,14 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { api } from '../api'
 import ValueList from './ImportValues.vue'
+import QualityIssues from './QualityIssues.vue'
 import {
-  access, canConfirm, errorCsv, historyStatuses, importActions, importState, isSampleShop,
+  access, canConfirm, canReview, errorCsv, historyStatuses, importActions, importState, isSampleShop,
   kinds, moneyFields, statuses,
 } from '../imports'
 
 const props = defineProps({ identity: { type: Object, required: true }, shop: { type: String, required: true } })
-defineEmits(['close'])
+const emit = defineEmits(['close', 'reviewed'])
 const writer = access(props.identity) === 'write'
 const demo = isSampleShop(props.identity, props.shop)
 const state = reactive(importState(demo))
@@ -82,6 +83,11 @@ async function confirm() {
   if (!state.preview) panel.value?.scrollIntoView()
 }
 
+async function sendForReview(line) {
+  if (await actions.review(form, line)) emit('reviewed', form.period)
+  else panel.value?.scrollIntoView()
+}
+
 onMounted(() => actions.browse())
 onBeforeUnmount(actions.clearFile)
 </script>
@@ -94,7 +100,7 @@ onBeforeUnmount(actions.clearFile)
         <el-button v-if="writer" :disabled="busy" @click="historyMode ? start() : browse()">
           {{ historyMode ? '新建导入' : '导入历史' }}
         </el-button>
-        <el-button :disabled="state.pending === 'confirm'" @click="$emit('close')">返回工作台</el-button>
+        <el-button :disabled="['confirm','review'].includes(state.pending)" @click="$emit('close')">返回工作台</el-button>
       </div>
     </div>
     <div v-if="state.error" class="surface panel-header" role="alert">
@@ -181,6 +187,7 @@ onBeforeUnmount(actions.clearFile)
         <div class="summary">
           <span v-for="(label, status) in statuses" :key="status">{{ label }} <strong>{{ state.preview.counts[status] }}</strong></span>
         </div>
+        <QualityIssues v-if="state.preview.issues" :issues="state.preview.issues" />
         <p class="muted">核对店铺时区、日期、币种和收扣方向。空缺标为「未提供」，显式零保留。</p>
         <article v-for="row in state.preview.rows" :key="row.line">
           <div class="panel-header">
@@ -201,8 +208,13 @@ onBeforeUnmount(actions.clearFile)
             <input type="checkbox" v-model="state.links" :value="row.line" :disabled="busy">
             我已核对第 {{ row.line }} 行与已有记录属于同一明细，确认关联
           </label>
+          <div v-if="row.resolution === 'review'" class="tools">
+            <el-button type="primary" :disabled="!canReview(state, form, row.line)"
+              @click="sendForReview(row.line)">送交复核</el-button>
+            <span class="muted">仅提交本行候选值到质量中心，原值保持不变。其余行需另行预检。</span>
+          </div>
         </article>
-        <p v-if="state.preview.blocked" role="alert" class="warning">整批暂不可提交。请下载错误清单，修正文件或映射后重新预检。</p>
+        <p v-if="state.preview.blocked" role="alert" class="warning">整批暂不可提交。可送交复核的费用冲突请逐行处理，其他错误请修正后重新预检。</p>
         <label v-else-if="needsReason">更正原因
           <input v-model="state.reason" :disabled="busy" placeholder="填写更正依据，原版仍可回查">
         </label>

@@ -74,11 +74,21 @@ function validPreview(data, source) {
 export function canConfirm({ preview, pending, links, reason }) {
   if (pending || !preview || preview.blocked || !hasText(preview.token) || preview.counts.error) return false
   return preview.rows.every(row => {
-    if (row.status === 'error' || row.errors.length) return false
+    if (row.status === 'error' || row.errors.length || row.resolution === 'review') return false
     if (row.status !== 'conflict') return true
     if (row.matches.length !== 1) return false
     return row.resolution === 'link' ? links.includes(row.line) : row.resolution === 'correct' && hasText(reason)
   })
+}
+
+export function canReview({ preview, pending }, form, line) {
+  if (pending || !preview?.blocked || !hasText(preview.token) || form.kind !== 'fees') return false
+  const row = preview.rows.find(item => item.line === line)
+  if (row?.status !== 'conflict' || row.resolution !== 'review' || row.errors.length ||
+      row.missing.length || row.matches.length !== 1) return false
+  const other = row.matches[0]
+  return other.source !== form.source.trim() && hasText(row.values.currency) &&
+    row.values.currency === other.values.currency && hasText(row.values.amount) && hasText(other.values.amount)
 }
 
 // 清单只含行号和诊断。按 CSV 规则转义，避免表头等输入被表格程序当成公式执行。
@@ -138,10 +148,10 @@ export function importActions(state, api, identity, shop) {
         if (status === 409) throw new ImportError('数据已变更或预览失效，请重新预检后再确认。')
         throw new ImportError(hasText(data?.detail) ? data.detail : '请求被拒绝，请检查后重试。')
       }
-      accept(data, status)
+      return accept(data, status)
     } catch (error) {
       if (sequence !== token) return
-      if (action === 'confirm') cancel()
+      if (action === 'confirm' || action === 'review') cancel()
       state.error = error instanceof ImportError ? error.message : '未收到有效结果，请核对批次记录后重试。'
     } finally {
       if (sequence === token) state.pending = ''
@@ -174,17 +184,30 @@ export function importActions(state, api, identity, shop) {
     })
   }
 
-  function confirm(form) {
-    if (!canConfirm(state)) return
-    const { token, rows } = state.preview
-    const links = rows.filter(row => row.resolution === 'link').map(row => row.line)
-    const reason = state.reason.trim()
-    return perform('confirm', async active => {
+  function submit(action, form, fields, send, accept) {
+    const { token } = state.preview
+    return perform(action, async active => {
       const body = await payload(form, shop)
       if (!active()) return
       if (snapshot !== JSON.stringify(body)) throw new ImportError('文件或映射已变化，请重新预检。')
-      return api.confirmImport({ ...body, token, links, reason })
-    }, (data, status) => {
+      return send({ ...body, token, ...fields })
+    }, accept)
+  }
+
+  function review(form, line) {
+    if (!canReview(state, form, line)) return
+    return submit('review', form, { line }, api.reviewQuality, (data, status) => {
+      if (status !== 200 || data?.ok !== true) throw new Error()
+      cancel()
+      return true
+    })
+  }
+
+  function confirm(form) {
+    if (!canConfirm(state)) return
+    const links = state.preview.rows.filter(row => row.resolution === 'link').map(row => row.line)
+    const reason = state.reason.trim()
+    return submit('confirm', form, { links, reason }, api.confirmImport, (data, status) => {
       if (![200, 201].includes(status) || !positive(data?.batch_id) || !positive(data.version) ||
           !count(data.count) || !count(data.duplicates) || data.count + data.duplicates === 0) throw new Error()
       cancel()
@@ -203,5 +226,5 @@ export function importActions(state, api, identity, shop) {
     })
   }
 
-  return { browse, start, preview, confirm, download, cancel, clearFile }
+  return { browse, start, preview, confirm, review, download, cancel, clearFile }
 }

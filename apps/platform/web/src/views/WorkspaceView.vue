@@ -13,6 +13,7 @@ const emit = defineEmits(['logged-out'])
 const AccountManager = defineAsyncComponent(() => import('./AccountManager.vue'))
 const OrderEntry = defineAsyncComponent(() => import('./OrderEntry.vue'))
 const ImportView = defineAsyncComponent(() => import('./ImportView.vue'))
+const QualityView = defineAsyncComponent(() => import('./QualityView.vue'))
 const SyncView = defineAsyncComponent(() => import('./SyncView.vue'))
 const state = reactive(openSession(props.identity))
 const identity = computed(() => state.identity)
@@ -161,7 +162,10 @@ onMounted(() => load())
     <div v-else-if="!state.board" role="status" class="surface muted">正在读取工作台…</div>
     <SyncView v-else-if="state.manual?.mode === 'sync' && canSync(identity)"
       :key="state.sequence" :identity="identity" :center="state.manual.id === 'center'" @close="refresh" />
+    <QualityView v-else-if="state.manual?.mode === 'quality' && access(identity) && state.board.shop"
+      :key="state.sequence" :shop="state.board.shop" :identity="identity" :initial-period="state.manual.id" @close="refresh" />
     <ImportView v-else-if="state.manual?.mode === 'imports' && access(identity) && state.board.shop"
+      @reviewed="showRecords('quality', $event)"
       :key="state.sequence" :shop="state.board.shop" :identity="identity" @close="refresh" />
     <OrderEntry v-else-if="state.manual" :key="state.sequence" :shop="state.board.shop"
       :kind="identity.workspace.kind" :actions="identity.actions" :initial="state.manual" @close="refresh" />
@@ -171,6 +175,7 @@ onMounted(() => load())
         <div>
           <el-button v-if="access(identity)" :disabled="!state.board.shop" type="primary"
             @click="showRecords('imports')">{{ access(identity) === 'write' ? '数据导入' : '导入历史' }}</el-button>
+          <el-button v-if="access(identity)" :disabled="!state.board.shop" @click="showRecords('quality')">质量中心</el-button>
           <el-button :disabled="!state.board.shop" @click="showRecords('history')">历史与审计</el-button>
         </div>
       </div>
