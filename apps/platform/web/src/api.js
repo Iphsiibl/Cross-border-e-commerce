@@ -39,6 +39,7 @@ function query(params) {
 
 export const api = {
   duties: () => request('/api/duties'),
+  domainNotices: () => request('/api/domain-notices'),
   assign: body => request('/api/duties', { method: 'POST', body }),
   domainOptions: shop => request('/api/domain-options?' + query({ shop })),
   book: (domain, shop) => request('/api/domains/' + encodeURIComponent(domain) + '?' + query({ shop })),

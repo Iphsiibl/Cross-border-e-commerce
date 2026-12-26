@@ -4,10 +4,12 @@ import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { transact } from '../domains'
 
-const props = defineProps({ shop: String, domain: String })
+const props = defineProps({ shop: String, domain: String, quality: Boolean })
 defineEmits(['close'])
 const pages = {
   supply: defineAsyncComponent(() => import('./SupplyView.vue')),
+  market: defineAsyncComponent(() => import('./MarketView.vue')),
+  campaigns: defineAsyncComponent(() => import('./CampaignView.vue')),
 }
 const view = reactive({ book: null, busy: false, error: '' })
 
@@ -41,7 +43,8 @@ onMounted(refresh)
       </div>
     </div>
     <el-alert v-if="view.error" type="error" :title="view.error" :closable="false" />
-    <component v-if="view.book" :is="pages[domain]" :book="view.book" :busy="view.busy" @act="act" />
+    <component v-if="view.book" :is="pages[domain]" :book="view.book" :busy="view.busy"
+      v-bind="domain === 'market' ? { quality } : {}" @act="act" />
     <details v-if="view.book" class="surface">
       <summary>操作记录 · {{ view.book.revision }}</summary>
       <p v-for="row in view.book.events" :key="row.revision">

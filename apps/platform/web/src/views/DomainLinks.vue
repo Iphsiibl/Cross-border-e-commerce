@@ -2,14 +2,17 @@
 import { onMounted, ref } from 'vue'
 import { api } from '../api'
 
-const props = defineProps({ shop: String })
+const props = defineProps({ shop: String, quality: Boolean })
 defineEmits(['open'])
 const links = ref({})
 const failed = ref(false)
 onMounted(async () => {
   try {
     const result = await api.domainOptions(props.shop)
-    if (result.ok) links.value = result.data.links
+    if (result.ok) {
+      const all = result.data.links
+      links.value = props.quality ? (all.market ? { market: '选品来源冲突复核' } : {}) : all
+    }
     else failed.value = true
   } catch { failed.value = true }
 })

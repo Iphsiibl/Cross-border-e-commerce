@@ -29,3 +29,20 @@ def test_scoped_domains_and_revoked_access():
     """)
     view = (WEB / "views/WorkspaceView.vue").read_text(encoding="utf-8")
     assert "DutyView" in view and "DomainView" in view and "DomainLinks" in view
+
+
+def test_campaign_and_market_navigation_includes_quality_and_local_alerts():
+    check_js("""
+        import { api } from './api.js'
+        const calls=[]
+        globalThis.fetch=async path=>{
+            calls.push(path)
+            return {ok:true,status:200,text:async()=>'{}'}
+        }
+        await api.domainNotices()
+        await api.book('market','US-01')
+        await api.book('campaigns','US-01')
+        assert.deepEqual(calls,['/api/domain-notices','/api/domains/market?shop=US-01','/api/domains/campaigns?shop=US-01'])
+    """)
+    quality = (WEB / "views/QualityView.vue").read_text(encoding="utf-8")
+    assert "DomainLinks" in quality and "market-quality" in quality

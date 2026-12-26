@@ -18,6 +18,7 @@ const PeriodView = defineAsyncComponent(() => import('./PeriodView.vue'))
 const SyncView = defineAsyncComponent(() => import('./SyncView.vue'))
 const DutyView = defineAsyncComponent(() => import('./DutyView.vue'))
 const DomainLinks = defineAsyncComponent(() => import('./DomainLinks.vue'))
+const DomainNotices = defineAsyncComponent(() => import('./DomainNotices.vue'))
 const DomainView = defineAsyncComponent(() => import('./DomainView.vue'))
 const state = reactive(openSession(props.identity))
 const identity = computed(() => state.identity)
@@ -98,10 +99,10 @@ async function openNotice(item) {
   }
 }
 
-function showRecords(mode, id = null) {
+function showRecords(mode, id = null, quality = false) {
   state.sequence++
   state.detail = null
-  state.manual = { mode, id }
+  state.manual = { mode, id, quality }
 }
 
 function changeScope(change) {
@@ -167,12 +168,13 @@ onMounted(() => load())
     <div v-else-if="!state.board" role="status" class="surface muted">正在读取工作台…</div>
     <DutyView v-else-if="state.manual?.mode === 'duties' && manager" :key="state.sequence" @close="refresh" />
     <DomainView v-else-if="state.manual?.mode === 'domain' && state.board.shop"
-      :key="state.sequence" :domain="state.manual.id" :shop="state.board.shop" @close="refresh" />
+      :key="state.sequence" :domain="state.manual.id" :quality="state.manual.quality" :shop="state.board.shop" @close="refresh" />
     <SyncView v-else-if="state.manual?.mode === 'sync' && canSync(identity)"
       :key="state.sequence" :identity="identity" :center="state.manual.id === 'center'" @close="refresh" />
     <PeriodView v-else-if="state.manual?.mode === 'period' && access(identity) && state.board.shop"
       :key="state.sequence" :shop="state.board.shop" :identity="identity" @close="refresh" />
     <QualityView v-else-if="state.manual?.mode === 'quality' && access(identity) && state.board.shop"
+      @market-quality="showRecords('domain', 'market', true)"
       :key="state.sequence" :shop="state.board.shop" :identity="identity" :initial-period="state.manual.id" @close="refresh" />
     <ImportView v-else-if="state.manual?.mode === 'imports' && access(identity) && state.board.shop"
       @reviewed="showRecords('quality', $event)"
@@ -180,6 +182,7 @@ onMounted(() => load())
     <OrderEntry v-else-if="state.manual" :key="state.sequence" :shop="state.board.shop"
       :kind="identity.workspace.kind" :actions="identity.actions" :initial="state.manual" @close="refresh" />
     <template v-else>
+      <DomainNotices v-if="manager" :key="state.sequence" />
       <div class="panel-header">
         <h2>订单利润</h2>
         <div class="work-links">

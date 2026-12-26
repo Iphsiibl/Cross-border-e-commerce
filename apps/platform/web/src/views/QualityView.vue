@@ -4,13 +4,14 @@ import { api } from '../api'
 import { access, isSampleShop } from '../imports'
 import { decisions, fields, qualityActions, qualityState, scanLabels } from '../quality'
 import QualityIssues from './QualityIssues.vue'
+import DomainLinks from './DomainLinks.vue'
 
 const props = defineProps({
   identity: { type: Object, required: true },
   shop: { type: String, required: true },
   initialPeriod: String,
 })
-defineEmits(['close'])
+defineEmits(['close', 'market-quality'])
 const demo = isSampleShop(props.identity, props.shop)
 const writer = access(props.identity) === 'write'
 const period = ref(props.initialPeriod || (demo ? '2026-11' : ''))
@@ -55,6 +56,7 @@ onBeforeUnmount(actions.clear)
     <div class="panel-header">
       <h2>质量中心 · {{ shop }}</h2>
       <div class="tools">
+        <DomainLinks :shop="shop" quality @open="$emit('market-quality')" />
         <label>账期 <input type="month" v-model="period" :disabled="busy"></label>
         <el-button type="primary" :loading="state.pending === 'load'" :disabled="busy || !period" @click="check">
           使用前检查
