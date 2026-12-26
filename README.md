@@ -1,5 +1,7 @@
 # 2026_12_22_Cross-border-e-commerce
 
+本机运行与演练见[平台手册](apps/platform/README.md)。可直接查看 [V1.4 供应链](apps/platform/README.md#v14-供应链)、[V1.5 选品与广告](apps/platform/README.md#v15-选品与广告)和 [V1.6 模拟客服](apps/platform/README.md#v16-模拟客服)。各版本的验证结果见[任务索引](specs/index.yaml)。
+
 ## 新项目第一次使用
 
 先读 [AI 协作规则](AGENTS.md)。开发辅助工具使用 Python 3.10+、PyYAML 和 pytest，不限制应用的技术栈。更换环境时从项目根目录运行 `python -m pip install -r scripts/requirements.txt`。

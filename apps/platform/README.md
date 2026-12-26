@@ -1,4 +1,4 @@
-# 本机平台（M1 · V1.1 至 V1.3）
+# 本机平台（V1.1 至 V1.6）
 
 Django 模块化单体 + Vue 3 / Element Plus 前端 + PostgreSQL，按 ADR-0006 与 ADR-0007 组织。
 前端与后端分开开发，构建后同源部署：前端产物放在 `web/dist`，由 Django 在 `/static/` 提供，
@@ -16,6 +16,10 @@ Django 模块化单体 + Vue 3 / Element Plus 前端 + PostgreSQL，按 ADR-0006
 | `imports/` | [合成账期 A、模板与离线文件接口](imports/README.md) |
 | `syncjobs/` | 授权同步任务、检查点、后台工作进程与合成回放 |
 | `periods/` | 账期快照、结算差异、调查、复核锁定与报表 |
+| `domains/` | 店铺岗位、版本冲突校验与操作记录 |
+| `sourcing/` | 多仓补货、供应商比选、采购审批和分批收货 |
+| `market/`、`campaigns/` | 来源核准、选品评审、广告报表与实验复盘 |
+| `care/` | 客服知识、模拟答复、退货、安全复核与合成数据清理 |
 | `backup/`、`maintenance/` | 版本化备份、恢复预览和维护操作 |
 | `observability/` | 受保护的运维汇总、本地追踪、Jaeger 与回放预算 |
 | `web/` | Vue 3 + Element Plus 前端（Vite 工程） |
@@ -303,7 +307,7 @@ Compose 在应用健康检查通过后启动独立的 `worker`。在演示区用
 
 合成回放无法验证外部 ERP 账期覆盖或真实财务底稿。实账分摊权重、尾差与跨期成本回转仍受 [Q-224](../../docs/requirements/open-questions-v1.3.md) 限制。
 
-### V1.4 供应链
+## V1.4 供应链
 
 管理员在工作台创建独立账号，绑定同一店铺，再用「业务授权」分配岗位。平台角色不自动授予采购权。变更账号授权后须复核岗位，清空岗位即可撤销。演练用 DEMO 的 US-01 和明确勾选的 CN、OVERSEAS、FBA 三仓。业务区还须同时具有本地和 ERP 对应的店仓授权。
 
@@ -313,7 +317,7 @@ Compose 在应用健康检查通过后启动独立的 `worker`。在演示区用
 
 独立新建空白 Compose 实例，项目名须以 `m1verify` 开头，配置备份卷并绑定本机回环端口。用 `python tests/platform/verify_supply_stack.py --project 项目名 --port 应用端口` 验证五路并发与恢复。脚本创建合成账号、重启该实例并回切备份。只用于一次性测试库。
 
-### V1.5 选品与广告
+## V1.5 选品与广告
 
 管理员在「业务授权」为同店不同账号分配运营和广告负责人。仅需独立调研或广告分析时无需授仓库权限。
 
@@ -324,7 +328,7 @@ Compose 在应用健康检查通过后启动独立的 `worker`。在演示区用
 
 运行 `python tests/platform/verify_offline_stack.py --operations` 会在 M1 断网验收中加入选品、来源故障、库存联查与广告实验。也可以对专属空白合成库运行 `python tests/platform/verify_market_stack.py --project 项目名 --port 应用端口`。
 
-### V1.6 模拟客服
+## V1.6 模拟客服
 
 仅在 DEMO 的 US-01 使用合成内容。[Q-226](../../docs/requirements/open-questions-v1.6.md) 仍待确认，请勿输入真实个人信息。演练使用内置订单和中、英、西语退货问答回放。没有接入真实渠道、模型或外部通知，不会执行退款或停售。
 
