@@ -56,6 +56,7 @@ INSTALLED_APPS = [
     "workbench",
     "records",
     "imports",
+    "syncjobs",
     "maintenance",
     "workspaces",
 ]
