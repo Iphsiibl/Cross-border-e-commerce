@@ -12,7 +12,7 @@ export function deductionTables(result) {
 
 export function panel(shop, actions) {
   return {
-    shop, canCalculate: actions.includes('calculate'), canSave: actions.includes('save'),
+    shop, canCalculate: !!shop && actions.includes('calculate'), canSave: !!shop && actions.includes('save'),
     mode: 'history', filters: { order_id: '', as_of: '', status: '' }, items: [], total: null,
     inputs: {}, editing: null, preview: '', result: null, record: null,
     pending: false, sequence: 0, error: '', message: '', reloadId: null,
@@ -73,6 +73,7 @@ function validRecord(state, row) {
 }
 
 export function searchHistory(state, api) {
+  if (!state.shop) return
   reset(state, 'history')
   return run(state, () => api.history(state.shop, state.filters), data => {
     if (!data.items.every(item => item.shop === state.shop) || !Number.isInteger(data.total)) {
@@ -84,6 +85,7 @@ export function searchHistory(state, api) {
 }
 
 export function openRecord(state, api, id) {
+  if (!state.shop) return
   reset(state, 'detail')
   return run(state, () => api.record(state.shop, id), data => {
     if (!validRecord(state, data) || String(data.id) !== String(id)) throw new Error()
@@ -114,6 +116,9 @@ export function submitEntry(state, api, save) {
   }
   return run(state, () => api.saveRecord(state.shop, inputs, state.editing?.id), (data, status) => {
     if (![200, 201].includes(status) || !validRecord(state, data)) throw new Error()
+    const event = data.event
+    if (event?.success !== true || !Number.isSafeInteger(data.version) || event.version !== data.version ||
+        (event.object_id != null && event.object_id !== data.id)) throw new Error()
     reset(state, 'detail')
     state.record = data
     state.message = status === 200 ? '内容相同，已打开原记录。' : '保存成功，已记录审计事件。'

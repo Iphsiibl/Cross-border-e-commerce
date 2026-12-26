@@ -155,7 +155,7 @@ onMounted(() => load())
           <div class="panel-header">
             <h2>{{ title }}</h2>
             <el-button v-if="canEnter" :type="key === 'recent' ? 'primary' : 'default'"
-              :disabled="!state.board.shop" @click="showRecords('entry')">手工录入</el-button>
+              @click="showRecords('entry')">手工录入</el-button>
           </div>
           <p v-if="!state.board[key].length" class="empty">{{ empty }}</p>
           <button v-for="row in state.board[key]" :key="row.id" class="board-row" @click="showRecords('detail', row.id)">

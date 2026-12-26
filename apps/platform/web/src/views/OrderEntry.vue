@@ -39,9 +39,9 @@ onBeforeUnmount(() => cancelRequests(state))
 <template>
   <section class="surface entry-panel" :aria-busy="state.pending">
     <header class="panel-header">
-      <h2>{{ titles[state.mode] }} · {{ shop }}</h2>
+      <h2>{{ titles[state.mode] }} · {{ shop || '未选择店铺' }}</h2>
       <div>
-        <el-button v-if="state.mode !== 'history'" :disabled="state.pending"
+        <el-button v-if="state.mode !== 'history'" :disabled="state.pending || !shop"
           @click="searchHistory(state, api)">历史与审计</el-button>
         <el-button :disabled="state.pending" @click="$emit('close')">返回工作台</el-button>
       </div>
@@ -78,7 +78,7 @@ onBeforeUnmount(() => cancelRequests(state))
         </template>
       </div>
       <el-alert v-if="!state.canCalculate" type="info" :closable="false"
-        :title="kind === 'demo' ? '切换到演示测试身份或财务身份后可预览和保存。' : '请使用财务身份预览和保存。'" />
+        :title="kind === 'demo' ? '可载入样例查看。切换到有店铺授权的演示测试身份或财务身份后可预览和保存。' : '请使用已获店铺授权的财务身份预览和保存。'" />
       <el-form label-position="top" :disabled="state.pending || !state.canCalculate" @submit.prevent="submitEntry(state, api, false)">
         <fieldset v-for="[title, fields] in groups" :key="title">
           <legend>{{ title }}</legend>

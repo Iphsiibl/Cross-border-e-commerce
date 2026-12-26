@@ -1,5 +1,5 @@
 """T-605 通过 Node 验证请求契约与前端状态转换，不接触网络或业务数据库。"""
-from test_workbench_web import check_js
+from test_workbench_web import WEB, check_js
 
 
 def test_552_553_preview_save_revise_and_history_use_selected_shop_and_csrf():
@@ -40,8 +40,10 @@ SETUP = """
     const pending = {record_status:'待补', missing:['汇率来源'], contribution_profit:null}
     const computed = {record_status:'已保存', missing:[], contribution_profit:'300.00'}
     const ok = (data,status=200) => ({ok:true,data,status})
-    const r1 = {id:7, shop:'US-01', version:1, status:'待补', result:pending, inputs:{source_id:'O1-001',rate_source:''}}
-    const r2 = {...r1,id:8, version:2, previous_id:7, status:'已保存', result:computed}
+    const r1 = {id:7, shop:'US-01', version:1, status:'待补', result:pending,
+        inputs:{source_id:'O1-001',rate_source:''},event:{success:true,version:1,object_id:7}}
+    const r2 = {...r1,id:8, version:2, previous_id:7, status:'已保存', result:computed,
+        event:{success:true,version:2,object_id:8}}
     const api = {
         preview:async (_,inputs) => ok({result:inputs.rate_source ? computed : pending}),
         saveRecord:async (_,inputs,id) => ok(id ? r2 : r1,201),
@@ -49,6 +51,44 @@ SETUP = """
         record:async (_,id) => ok(id===7 ? r1 : r2),
     }
 """
+
+
+def test_544_initial_admin_can_open_empty_entry_and_sample_without_grants():
+    page = (WEB / "views/WorkspaceView.vue").read_text(encoding="utf-8")
+    button = page.split('>手工录入</el-button>')[0].rsplit('<el-button', 1)[1]
+    assert ':disabled=' not in button and "showRecords('entry')" in button
+    check_js(SETUP + """
+        const admin = panel(null,['manage','read'])
+        startEntry(admin,'demo')
+        assert.ok(Object.values(admin.inputs).every(x=>x===''))
+        startEntry(admin,'demo',true)
+        assert.equal(admin.inputs.order_id,'O1')
+        assert.equal(admin.canSave,false)
+        assert.equal(admin.canCalculate,false)
+        const noShop = panel(null,['calculate','save','read'])
+        assert.equal(noShop.canSave,false)
+        assert.equal(noShop.canCalculate,false)
+        let calls = 0
+        const fake = {preview:()=>calls++,saveRecord:()=>calls++,history:()=>calls++}
+        await submitEntry(admin,fake,false)
+        await submitEntry(admin,fake,true)
+        await searchHistory(admin,fake)
+        assert.equal(calls,0)
+    """)
+
+
+def test_555_unconfirmed_or_mismatched_audit_never_reports_success():
+    check_js(SETUP + """
+        for (const event of [null,{}, {version:1}, {version:1,success:false},
+                             {version:2,success:true}, {version:1,success:true,object_id:27}]) {
+            startEntry(s,'demo',true)
+            await submitEntry(s,api,false)
+            await submitEntry(s,{saveRecord:async()=>ok({...r1,event},201)},true)
+            assert.equal(s.message,'')
+            assert.equal(s.record,null)
+            assert.ok(s.error)
+        }
+    """)
 
 
 def test_552_556_preview_missing_save_and_revise_without_overwriting_previous_version():
