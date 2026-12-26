@@ -87,6 +87,20 @@ def test_scope_time_and_version_authority(writer, manager):
     assert writer.get(f"{ROOT}/{pk}", {"shop": "US-02"}).status_code == 403
 
 
+def test_cutoff_timezone_must_be_valid_and_equivalent_instants_reuse_snapshot(writer):
+    from datetime import datetime, timezone as tz
+    seed(writer)
+    data = inputs(writer)
+    stamp = datetime.fromisoformat(data["cutoff"])
+    same = stamp.astimezone(tz(timedelta(hours=8)))
+    bad_minute = (stamp.astimezone(tz.utc) + timedelta(hours=1)).replace(tzinfo=None).isoformat() + "+00:60"
+    for raw in (bad_minute, stamp.isoformat("@"), stamp.isoformat(timespec="microseconds")[:-6] + "1Z"):
+        assert post(writer, ROOT, **dict(data, cutoff=raw)).status_code == 400
+    result = post(writer, ROOT, **data)
+    assert result.status_code == 201
+    assert post(writer, ROOT, **dict(data, cutoff=same.isoformat())).json() == result.json()
+
+
 def test_new_version_removing_a_row_from_the_period_does_not_resurrect_it(writer):
     seed(writer)
     before = post(writer, ROOT, **inputs(writer)).json()

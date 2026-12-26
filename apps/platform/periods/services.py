@@ -1,5 +1,6 @@
 """锁定同店批次边界后取数。来源、规则及结果随快照保留，重跑不追读最新值。"""
 from datetime import date, datetime, timezone as tz
+import re
 
 from django.db import transaction
 from django.utils import timezone
@@ -11,6 +12,10 @@ from imports.quality.checks import check
 from .models import Snapshot
 
 RULE_VERSION = "V1.3/FR-097/1"
+_CUTOFF = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}(:[0-9]{2}(\.[0-9]{1,6})?)?"
+    r"(Z|[+-][0-9]{2}:[0-5][0-9])"
+)
 
 
 def _period(data):
@@ -77,6 +82,7 @@ def run(request, data):
     period = _period(data)
     version = data["version"]
     if (type(version) is not int or not 0 < version < 2**31 or not isinstance(data["cutoff"], str)
+            or not _CUTOFF.fullmatch(data["cutoff"])
             or data["timezone"] != shop.timezone or data["currency"] != shop.currency):
         raise ValueError
     cutoff = datetime.fromisoformat(data["cutoff"])
