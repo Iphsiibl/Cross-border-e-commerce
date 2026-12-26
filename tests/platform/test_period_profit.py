@@ -109,6 +109,18 @@ def test_before_rounding_and_nonpositive_denominator(rows):
             assert all(r["computed"] and r["contribution_rate"] is None for r in result[level])
 
 
+def test_repeating_fx_terms_cancel_before_rounding_at_half_cent(rows):
+    rows[0]["values"].update(sales="1000.005")
+    rows[1]["values"].update(sku="A-01")
+    rows[2]["values"].update(amount="1")
+    rows[6]["values"].update(amount="2", currency="CNY")
+    rows[10]["values"].update(rate="3")
+    result = report(rows)
+    # 1050.005 − 390 − (1/3 + 2/3) = 659.005，不能逐笔截去循环尾数。
+    for level in ("groups", "skus"):
+        assert result[level][0]["contribution_profit"] == "659.01"
+
+
 def test_currency_is_never_assumed_or_converted(rows):
     rows[1]["values"].update(currency="EUR", sku="A-01")
     result = report(rows, currency="EUR")

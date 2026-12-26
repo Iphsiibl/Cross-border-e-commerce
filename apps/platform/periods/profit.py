@@ -3,11 +3,12 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from decimal import Decimal
+from fractions import Fraction
 
 from finance.basis import DeductionTable
 from finance.bridge import BridgeResult
 from finance.bridge.cli import build_result
-from finance.precision import display_percent, money_result, ratio_percent, sum_amounts
+from finance.precision import display_percent, fraction_decimal, money_result, sum_amounts
 
 
 _ORDER = {"sales": "标价销售", "discount": "折扣", "refund": "退款", "received": "已收款"}
@@ -143,18 +144,32 @@ def _order(row, fees, rates, unique, period):
     if not result["computed"]:
         missing.extend(bridge.stop_reasons or bridge.notes)
         return result, None
-    return result, bridge
+    return result, (bridge.net_sales, _exact_profit(bridge))
 
 
-def _summary(bridges):
-    valid = [b for b in bridges if b is not None]
-    sales = sum_amounts(b.net_sales for b in valid) if valid else None
-    profit = sum_amounts(b.contribution_profit for b in valid) if valid else None
-    rate = ratio_percent(profit, sales) if valid else None
+def _exact_profit(bridge: BridgeResult) -> Fraction:
+    """ADR-0002。聚合桥已认定的分项，只将换算项还原为原额与历史汇率的精确比。"""
+    conversion = bridge.cost_conversion
+    if conversion.metadata is None:
+        return Fraction(bridge.contribution_profit)
+    total = Fraction()
+    for item in bridge.bridge_items:
+        amount = Fraction(item.amount)
+        if item.name == "商品成本":
+            amount = Fraction(conversion.original_amount) / Fraction(conversion.metadata.rate)
+        total += amount if item.kind == "base" else -amount
+    return total
+
+
+def _summary(entries):
+    valid = [entry for entry in entries if entry is not None]
+    sales = sum_amounts(sale for sale, _ in valid) if valid else None
+    profit = sum((amount for _, amount in valid), Fraction())
+    rate = fraction_decimal(profit * 100 / Fraction(sales)) if sales is not None and sales > 0 else None
     return {
-        "net_sales": _display(sales), "contribution_profit": _display(profit),
+        "net_sales": _display(sales), "contribution_profit": _display(fraction_decimal(profit)) if valid else None,
         "contribution_rate": display_percent(rate) if rate is not None else None,
-        "computed": len(valid), "excluded": len(bridges) - len(valid), "partial": len(valid) != len(bridges),
+        "computed": len(valid), "excluded": len(entries) - len(valid), "partial": len(valid) != len(entries),
     }
 
 
@@ -177,10 +192,10 @@ def calculate(rows: list[dict], *, period: str, currency: str) -> dict:
     items = []
     for row in orders:
         key = _key(row)
-        item, bridge = _order(row, assigned[key], rates, counts[key] == 1, period)
+        item, amounts = _order(row, assigned[key], rates, counts[key] == 1, period)
         items.append(item)
-        groups[item["currency"]].append(bridge)
-        skus[item["currency"], item["sku"]].append(bridge)
+        groups[item["currency"]].append(amounts)
+        skus[item["currency"], item["sku"]].append(amounts)
 
     return {
         "groups": [{"currency": c, **_summary(groups[c])} for c in sorted(groups, key=lambda c: c != currency)],
