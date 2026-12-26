@@ -39,12 +39,14 @@ CSRF_TRUSTED_ORIGINS = _env_list("PLATFORM_CSRF_TRUSTED_ORIGINS", "http://127.0.
 APPEND_SLASH = False
 
 # --- 应用 -------------------------------------------------------------------
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 INSTALLED_APPS = [
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.staticfiles",
     "accounts",
+    "audit",
     "workspaces",
 ]
 

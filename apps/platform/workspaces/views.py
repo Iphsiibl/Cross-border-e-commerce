@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from accounts import services
+from accounts import grants, services
 from accounts.http import (
     BadRequest,
     error_response as _error,
@@ -15,7 +15,6 @@ from accounts.http import (
     read_payload as _read_payload,
 )
 from accounts.models import WorkspaceMembership
-from workspaces import services as workspace_services
 from workspaces.models import Shop
 from workspaces.services import WorkspaceNotConfigured
 
@@ -95,65 +94,53 @@ def workspace_detail(request, workspace_code):
     return _json(payload)
 
 
-@protected
-def shop_list(request):
-    """本工作区的店铺集合与计数。"""
-    scope = request.platform_scope
-    shops = workspace_services.list_shops(scope.workspace)
-    return _json({"items": [shop.to_payload() for shop in shops], "total": len(shops)})
+def _denied():
+    return _error("scope_denied", "缺少店铺或仓库授权。", 403)
 
 
 @protected
-def workspace_shop_list(request, workspace_code):
-    """按显式工作区编号读取店铺。编号不属于本账号时按越权拒绝。"""
-    scope = request.platform_scope
-    shops = workspace_services.list_shops(scope.workspace)
+def shop_list(request, workspace_code=None):
+    shops = list(grants.visible_shops(request.platform_scope))
+    if not shops and not grants.is_manager(request.platform_scope):
+        return _denied()
     return _json({"items": [shop.to_payload() for shop in shops], "total": len(shops)})
 
 
 @protected
 def shop_detail(request, code):
-    """店铺详情。属于其他工作区的店铺按越权拒绝，不存在时返回 404。"""
     scope = request.platform_scope
-    shop = workspace_services.shop_in_workspace(scope.workspace, code)
-    if shop is None:
-        if Shop.objects.filter(code=code).exists():
-            services.log_scope_denial(request, services.SCOPE_DENIED_DETAIL)
-            return _error(
-                services.WORKSPACE_SCOPE_DENIED_CODE, services.SCOPE_DENIED_DETAIL, 403
-            )
-        return _error("not_found", "该店铺不存在。", 404)
-    return _json(shop.to_payload())
+    shop = grants.visible_shops(scope).filter(code=code).first()
+    if shop:
+        return _json(shop.to_payload())
+    if Shop.objects.filter(workspace=scope.workspace, code=code).exists():
+        return _denied()
+    if Shop.objects.filter(code=code).exists():
+        services.log_scope_denial(request, services.SCOPE_DENIED_DETAIL)
+        return _error(services.WORKSPACE_SCOPE_DENIED_CODE, services.SCOPE_DENIED_DETAIL, 403)
+    return _error("not_found", "该店铺不存在。", 404)
 
 
 @protected
-def warehouse_list(request):
-    """本工作区的仓库集合与计数。
-
-    本任务只落地仓库读取面，平台不预置任何仓库记录；仓库与店仓的授权由后续任务交付。
-    """
+def warehouse_list(request, shop_code=None, code=None):
     scope = request.platform_scope
-    warehouses = workspace_services.list_warehouses(scope.workspace)
-    return _json(
-        {"items": [warehouse.to_payload() for warehouse in warehouses], "total": len(warehouses)}
-    )
+    if not grants.has_mapping(scope):
+        return _denied()
+    rows = grants.visible_warehouses(scope)
+    if code is not None:
+        row = rows.filter(shop__code=shop_code, warehouse__code=code).first()
+        if not row:
+            return _denied()
+        return _json({**row.warehouse.to_payload(), "shop": row.shop.code})
+    items = [{**row.warehouse.to_payload(), "shop": row.shop.code} for row in rows]
+    return _json({"items": items, "total": len(items)})
 
 
 @protected
 def summary(request):
-    """本工作区的汇总数。记录资源由后续任务承接，本版不返回记录数。"""
     scope = request.platform_scope
-    shops = workspace_services.list_shops(scope.workspace)
-    memberships = (
-        WorkspaceMembership.objects.filter(workspace=scope.workspace, is_active=True)
-        .select_related("account")
-        .order_by("account_id")
-    )
-    enabled_accounts = sum(1 for item in memberships if item.account.is_active)
-    return _json(
-        {
-            "workspace": scope.workspace.to_payload(),
-            "shops": len(shops),
-            "accounts": enabled_accounts,
-        }
-    )
+    shops = grants.visible_shops(scope).count()
+    if not shops:
+        return _denied()
+    enabled = grants.members(scope).filter(account__is_active=True, account__user__is_active=True)
+    return _json({"workspace": scope.workspace.to_payload(), "shops": shops,
+                  "accounts": enabled.count()})

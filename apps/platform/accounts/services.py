@@ -15,6 +15,7 @@ import json
 import logging
 from dataclasses import dataclass, field
 
+from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth import login as auth_login
 from django.contrib.auth import logout as auth_logout
@@ -28,7 +29,6 @@ from workspaces.models import Shop, Workspace
 from workspaces.services import (
     WorkspaceNotConfigured,
     create_workspace,
-    shop_in_workspace,
 )
 
 logger = logging.getLogger("platform")
@@ -96,6 +96,7 @@ class Identity:
     workspace: dict
     shop: dict
     source: str
+    roles: tuple[str, ...]
 
     def to_payload(self) -> dict:
         return {
@@ -105,6 +106,8 @@ class Identity:
             "workspace": self.workspace,
             "shop": self.shop,
             "source": self.source,
+            "roles": self.roles,
+            "actions": sorted(actions_for(self.roles)),
         }
 
 
@@ -133,27 +136,6 @@ class SetupResult:
 
 
 @dataclass
-class AccountResult:
-    """账号建立结果。"""
-
-    username: str
-    role: str
-    workspace: Workspace
-    shop: Shop
-    enabled: bool
-
-    def to_payload(self) -> dict:
-        return {
-            "username": self.username,
-            "role": self.role,
-            "role_label": dict(AccountProfile.Role.choices).get(self.role, self.role),
-            "workspace": self.workspace.to_payload(),
-            "shop": self.shop.to_payload(),
-            "enabled": self.enabled,
-        }
-
-
-@dataclass
 class WorkspaceCreation:
     """工作区建立结果。"""
 
@@ -173,9 +155,26 @@ class WorkspaceCreation:
         }
 
 
+def actions_for(roles: tuple[str, ...]) -> set[str]:
+    if not roles or not set(roles) <= set(AccountProfile.Role.values):
+        return set()
+    actions = {"read"}
+    if "admin" in roles:
+        actions.update({"manage", "maintain", "backup", "restore", "operations", "trace"})
+    if "finance" in roles:
+        actions.update({"calculate", "save"})
+    return actions
+
+
+def require_action(member: WorkspaceMembership, action: str) -> None:
+    if action not in actions_for(member.roles):
+        detail = "缺少财务权限。" if action in {"save", "calculate"} else "缺少管理权限。"
+        raise RoleNotPermitted(detail)
+
+
 def local_admin_exists() -> bool:
     """本机是否已经存在本地管理员。"""
-    return AccountProfile.objects.filter(role=AccountProfile.Role.ADMIN).exists()
+    return SetupState.objects.exists() or AccountProfile.objects.filter(role="admin").exists()
 
 
 def _validate_username(username: str) -> None:
@@ -224,7 +223,7 @@ def create_first_admin(*, username: str, password: str, workspace_kind: str) -> 
     username = (username or "").strip()
     # 先判定是否已有本地管理员：入口一旦用过就关闭，任何创建请求都明确说明已有管理员，
     # 不再进入重名判断。
-    if local_admin_exists() or SetupState.objects.exists():
+    if local_admin_exists():
         raise AdminAlreadyExists("已存在本地管理员，不能重复创建。")
     kind = _validate_workspace_kind(workspace_kind)
     _validate_username(username)
@@ -245,19 +244,20 @@ def create_first_admin(*, username: str, password: str, workspace_kind: str) -> 
             )
             WorkspaceMembership.objects.create(
                 account=profile,
+                initial_admin=True,
                 workspace=workspace,
                 role=AccountProfile.Role.ADMIN,
                 shop=shop,
             )
     except IntegrityError as exc:
-        if local_admin_exists() or SetupState.objects.exists():
+        if local_admin_exists():
             raise AdminAlreadyExists("已存在本地管理员，不能重复创建。") from exc
         if User.objects.filter(username=username).exists():
             raise InvalidSetup(["该账号标识已存在。"]) from exc
         raise
     except OperationalError as exc:
         # 数据库忙或锁冲突：只承认已经存在的管理员，其余按并发拒绝处理。
-        if local_admin_exists() or SetupState.objects.exists():
+        if local_admin_exists():
             raise AdminAlreadyExists("已存在本地管理员，不能重复创建。") from exc
         raise
 
@@ -270,17 +270,29 @@ def identity_for(user: User) -> Identity:
         profile = AccountProfile.objects.select_related("workspace", "default_shop").get(user=user)
     except AccountProfile.DoesNotExist as exc:
         raise AccountNotProvisioned("该账号没有绑定工作区记录。") from exc
-    workspace: Workspace = profile.workspace
-    shop: Shop = profile.default_shop
+    member = WorkspaceMembership.objects.select_related("shop", "workspace").filter(
+        account=profile, workspace=profile.workspace, is_active=True, workspace__is_active=True
+    ).first()
+    if (not user.is_active or not profile.is_active or not member
+            or member.shop.workspace_id != member.workspace_id or not actions_for(member.roles)):
+        raise AccountNotProvisioned("账号或授权已失效。")
+    workspace = member.workspace
+    shop = member.shop
+    demo_label = (member.initial_admin and workspace.kind == "demo"
+                  and shop.code == settings.PLATFORM_DEMO_SHOP_CODE)
+    show_label = demo_label or member.shops.filter(pk=shop.pk).exists()
+    if member.initial_admin and member.revision == 1 and workspace.kind == "business":
+        show_label = True
     source = workspace.resolved_source_label
     if not source:
         raise WorkspaceNotConfigured("工作区配置不完整，请检查本机配置后重试。")
     return Identity(
         username=user.get_username(),
-        role=profile.role,
-        role_label=profile.role_label,
+        role=member.role,
+        roles=member.roles,
+        role_label="、".join(AccountProfile.Role(role).label for role in member.roles),
         workspace=workspace.to_payload(),
-        shop=shop.to_payload(),
+        shop=shop.to_payload() if show_label else {},
         source=source,
     )
 
@@ -314,9 +326,7 @@ def requested_workspace_codes(request, path_code: str | None = None) -> list[str
     if path_code:
         codes.append(str(path_code).strip())
     for key in WORKSPACE_CODE_KEYS:
-        value = request.GET.get(key)
-        if value:
-            codes.append(str(value).strip())
+        codes.extend(value.strip() for value in request.GET.getlist(key))
     for header in WORKSPACE_CODE_HEADERS:
         value = request.META.get(header)
         if value:
@@ -325,9 +335,13 @@ def requested_workspace_codes(request, path_code: str | None = None) -> list[str
     if isinstance(payload, dict):
         for key in WORKSPACE_CODE_KEYS:
             value = payload.get(key)
-            if isinstance(value, str) and value.strip():
+            if key in payload:
+                if not isinstance(value, str) or not value.strip():
+                    raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
                 codes.append(value.strip())
-    return [code for code in codes if code]
+    if any(not code for code in codes):
+        raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
+    return codes
 
 
 def _json_body(request) -> object:
@@ -347,8 +361,8 @@ def resolve_scope(user: User, *, requested_codes: list[str] | None = None) -> Sc
     显式指定的工作区编号必须是当前账号的有效成员工作区；不存在、已失效或
     属于他人工作区时一律拒绝，不回退为全量读取。
     """
-    profile = AccountProfile.objects.select_related("user", "workspace", "default_shop").get(user=user)
     identity = identity_for(user)
+    profile = user.platform_profile
     memberships = list(
         WorkspaceMembership.objects.filter(account=profile, is_active=True)
         .select_related("workspace", "shop")
@@ -357,6 +371,8 @@ def resolve_scope(user: User, *, requested_codes: list[str] | None = None) -> Sc
     by_code = {item.workspace.code: item for item in memberships}
 
     codes = [code for code in (requested_codes or []) if code]
+    if len(set(codes)) > 1:
+        raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
     membership: WorkspaceMembership | None = None
     if codes:
         for code in codes:
@@ -370,6 +386,8 @@ def resolve_scope(user: User, *, requested_codes: list[str] | None = None) -> Sc
         if membership is None or not membership.workspace.is_active:
             raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
 
+    if not actions_for(membership.roles) or membership.shop.workspace_id != membership.workspace_id:
+        raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
     return Scope(
         identity=identity,
         workspace=membership.workspace,
@@ -397,8 +415,7 @@ def create_workspace_for_admin(scope: Scope, *, kind: str, provided: dict | None
     取值只来自管理员显式提供的值与本机显式配置；同一类型或同一编号重复、
     或并发创建时按唯一性拒绝，不覆盖原记录（Q-230、Q-231、Q-248）。
     """
-    if scope.role != AccountProfile.Role.ADMIN:
-        raise RoleNotPermitted("只有管理员可以建立工作区。")
+    require_action(scope.membership, "manage")
     try:
         with transaction.atomic():
             workspace, shop = create_workspace(kind, provided=provided, freeze_source_label=True)
@@ -408,65 +425,12 @@ def create_workspace_for_admin(scope: Scope, *, kind: str, provided: dict | None
                 role=AccountProfile.Role.ADMIN,
                 shop=shop,
             )
+            membership.shops.add(shop)
     except IntegrityError as exc:
         raise DuplicateWorkspace("同一类型或同一编号的工作区已存在，未覆盖原记录。") from exc
     except OperationalError as exc:
         raise DuplicateWorkspace("并发创建工作区冲突，请重试。") from exc
     return WorkspaceCreation(workspace=workspace, shop=shop, membership=membership)
-
-
-def create_account(
-    scope: Scope,
-    *,
-    username: str,
-    password: str,
-    role: str,
-    shop_code: str,
-) -> AccountResult:
-    """在作用域工作区内显式绑定角色与店铺建立账号。
-
-    账号标识在本机唯一；重复或并发创建时按唯一性拒绝，不产生重复账号。
-    """
-    if scope.role != AccountProfile.Role.ADMIN:
-        raise RoleNotPermitted("只有管理员可以建立账号。")
-    username = (username or "").strip()
-    _validate_username(username)
-    role = (role or "").strip().lower()
-    if role not in AccountProfile.Role.values:
-        raise InvalidSetup(["账号角色只能是管理员、财务或查看者。"])
-    shop = shop_in_workspace(scope.workspace, (shop_code or "").strip())
-    if shop is None:
-        raise InvalidSetup(["绑定的店铺不在本工作区内。"])
-
-    try:
-        with transaction.atomic():
-            user = _create_user(username, password)
-            profile = AccountProfile.objects.create(
-                user=user,
-                role=role,
-                workspace=scope.workspace,
-                default_shop=shop,
-            )
-            WorkspaceMembership.objects.create(
-                account=profile,
-                workspace=scope.workspace,
-                role=role,
-                shop=shop,
-            )
-    except IntegrityError as exc:
-        if User.objects.filter(username=username).exists():
-            raise DuplicateAccount("该账号标识已存在。") from exc
-        raise DuplicateAccount("账号创建冲突，未产生重复账号。") from exc
-    except OperationalError as exc:
-        raise DuplicateAccount("并发创建账号冲突，请重试。") from exc
-
-    return AccountResult(
-        username=username,
-        role=role,
-        workspace=scope.workspace,
-        shop=shop,
-        enabled=profile.is_active,
-    )
 
 
 def switch_identity(scope: Scope, *, target_username: str) -> None:

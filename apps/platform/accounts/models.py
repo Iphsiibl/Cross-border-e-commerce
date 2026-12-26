@@ -31,7 +31,6 @@ class AccountProfile(models.Model):
     default_shop = models.ForeignKey(
         Shop, on_delete=models.PROTECT, related_name="accounts", verbose_name="默认店铺"
     )
-    # 账号状态。停用与撤销由后续任务交付，本任务只落地状态字段与读取面（Q-246）。
     is_active = models.BooleanField(default=True, verbose_name="是否启用")
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -62,7 +61,17 @@ class WorkspaceMembership(models.Model):
     shop = models.ForeignKey(
         Shop, on_delete=models.PROTECT, related_name="memberships", verbose_name="绑定店铺"
     )
+    # 主角色与默认店铺保留旧接口。默认店铺本身不授予数据权限。
+    extra_roles = models.JSONField(default=list)
+    revision = models.PositiveIntegerField(default=1)
+    shops = models.ManyToManyField(Shop, related_name="authorized_members", blank=True)
+    initial_admin = models.BooleanField(default=False)
     is_active = models.BooleanField(default=True, verbose_name="是否有效")
+
+    @property
+    def roles(self) -> tuple[str, ...]:
+        return (self.role, *self.extra_roles)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -93,3 +102,27 @@ class SetupState(models.Model):
     class Meta:
         verbose_name = "首次创建状态"
         verbose_name_plural = "首次创建状态"
+
+
+class WarehouseGrant(models.Model):
+    """显式本地店仓组合。"""
+    membership = models.ForeignKey(WorkspaceMembership, on_delete=models.CASCADE)
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE)
+    warehouse = models.ForeignKey("workspaces.Warehouse", on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["membership", "shop", "warehouse"], name="unique_local_warehouse_grant"
+        )]
+
+
+class ErpGrant(models.Model):
+    """可信侧提供的授权映射。平台账号管理请求不得写入此表，空仓库仅代表店铺。"""
+    membership = models.ForeignKey(WorkspaceMembership, on_delete=models.CASCADE)
+    shop = models.ForeignKey(Shop, on_delete=models.CASCADE)
+    warehouse = models.ForeignKey("workspaces.Warehouse", null=True, on_delete=models.CASCADE)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(
+            fields=["membership", "shop", "warehouse"], name="unique_erp_warehouse_grant"
+        )]

@@ -11,11 +11,12 @@ urlpatterns = [
     path("workspaces/<workspace_code>", views.workspace_detail, name="api-workspace-detail"),
     path(
         "workspaces/<workspace_code>/shops",
-        views.workspace_shop_list,
+        views.shop_list,
         name="api-workspace-shops",
     ),
     path("shops", views.shop_list, name="api-shops"),
     path("shops/<code>", views.shop_detail, name="api-shop-detail"),
+    path("warehouses/<shop_code>/<code>", views.warehouse_list),
     path("warehouses", views.warehouse_list, name="api-warehouses"),
     path("summary", views.summary, name="api-summary"),
 ]
