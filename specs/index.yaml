@@ -88,7 +88,7 @@ tasks:
       受控替身复核连接目标、认证字段、分页、证书、拒绝、重定向、脱敏和无换号重试。此任务不取外部业务数据。
   T-704:
     title: 只读同步、独立任务执行、进度和断点恢复
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-590, ACC-591, ACC-592]
     depends_on: [T-703, T-706]
     write_scope:
@@ -105,6 +105,13 @@ tasks:
       - tests/platform
       - tests/data
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/platform/test_sync_engine.py
+      - tests/platform/test_sync_api.py
+      - tests/platform/test_sync_api_source.py
+      - tests/platform/test_sync_worker.py
+      - tests/platform/test_sync_web.py
+      - tests/platform/verify_sync_stack.py
     verify: |-
       python -m pytest -q tests/data tests/platform
       npm --prefix apps/platform/web run build
