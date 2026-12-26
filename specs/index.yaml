@@ -41,7 +41,7 @@ tasks:
       验证三格式、单位、授权范围、未知列与错误行号、缺项、重复和来源冲突。预检函数只接收已授权上下文及已知记录，不接数据库。
   T-703:
     title: 从工作台确认导入、追溯批次、导出和更正
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-585, ACC-586, ACC-587, ACC-588, ACC-589]
     depends_on: [T-702, T-606, T-607]
     write_scope:
@@ -63,6 +63,9 @@ tasks:
       - tests/platform/test_import_backup.py
       - tests/platform/test_import_roundtrip.py
       - tests/platform/verify_import_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 d2bc25d。ACC-585 无头 Edge 在真实隔离演示栈用财务身份从工作台保存 O1，下载合成样例、预检、勾选手录关联、确认和回查 O1/O2。撤权、换文件、旧版令牌与历史切换后旧文件清除均复核。ACC-586 三种格式各从空白演示范围贯通同一组 19 条明细（订单 2、费用 8、汇率 1、预期与实际各 4），关联手录原版，净额 820 和 830。ACC-587～589 真实 PostgreSQL 改名并发采用一次，审计中断回滚后可重试，跨店、查看者导出和样例混入业务区拒绝。无理由更正拒绝，并发更正仅一胜，S3 初版扣 90 与更正扣 100 均可读、可筛选导出，恢复后重登返回初版。CSV 防公式注入。V1.1 升级前生成旧版可校验备份，导入后批次、来源与审计一并恢复。
+      集成 python tests/platform/verify_import_stack.py --port 36424 --project m1verify703x 通过。独立内核 103、接口及数据 84、备份 25、前端修正后 11 项，集成导入 102 项及 python -m pytest -q tests/data tests/platform 共 462 项通过。Django check、迁移检查和 npm run build 通过，既有 1021.36 kB 提示。
     verify: |-
       python -m pytest -q tests/data tests/platform
       npm --prefix apps/platform/web run build
@@ -85,7 +88,7 @@ tasks:
       受控替身复核连接目标、认证字段、分页、证书、拒绝、重定向、脱敏和无换号重试。此任务不取外部业务数据。
   T-704:
     title: 只读同步、独立任务执行、进度和断点恢复
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-590, ACC-591, ACC-592]
     depends_on: [T-703, T-706]
     write_scope:
