@@ -33,7 +33,7 @@ def test_imports_in_deployment_and_version_manifest(folder, monkeypatch):
 
 def test_accept_pre_upgrade_without_import_tables_but_reject_partial_loss(folder, monkeypatch):
     all_tables = connection.introspection.table_names()
-    old = [name for name in all_tables if not name.startswith(("imports_", "syncjobs_", "quality_", "periods_", "review_", "domains_", "sourcing_"))]
+    old = [name for name in all_tables if not name.startswith(("imports_", "syncjobs_", "quality_", "periods_", "review_", "domains_", "sourcing_", "market_", "campaigns_"))]
     assert len(old) < len(all_tables)
     with monkeypatch.context() as patch:
         patch.setattr(connection.introspection, "table_names", lambda *a, **kw: old)
@@ -44,7 +44,7 @@ def test_accept_pre_upgrade_without_import_tables_but_reject_partial_loss(folder
         # 此处模拟升级前未安装，已应用迁移时不允许忽略缺失的数据表。
         from django.db.migrations.recorder import MigrationRecorder
         with transaction.atomic():
-            MigrationRecorder.Migration.objects.filter(app__in=["imports", "syncjobs", "quality", "periods", "review", "domains", "sourcing"]).delete()
+            MigrationRecorder.Migration.objects.filter(app__in=["imports", "syncjobs", "quality", "periods", "review", "domains", "sourcing", "market", "campaigns"]).delete()
             snapshot = archive.create("before_upgrade")
             old.append("imports_batch")
             with pytest.raises(archive.BackupError):
@@ -60,10 +60,10 @@ def test_accept_pre_upgrade_without_import_tables_but_reject_partial_loss(folder
 def v12_snapshot(monkeypatch):
     """模拟尚未迁移账期表的 V1.2 数据库，保留旧版签名清单及恢复断言。"""
     from django.db.migrations.recorder import MigrationRecorder
-    names = [t for t in connection.introspection.table_names() if not t.startswith(("periods_", "review_", "domains_", "sourcing_"))]
+    names = [t for t in connection.introspection.table_names() if not t.startswith(("periods_", "review_", "domains_", "sourcing_", "market_", "campaigns_"))]
     with monkeypatch.context() as patch, transaction.atomic():
         patch.setattr(connection.introspection, "table_names", lambda *a, **kw: names)
-        MigrationRecorder.Migration.objects.filter(app__in=["periods", "review", "domains", "sourcing"]).delete()
+        MigrationRecorder.Migration.objects.filter(app__in=["periods", "review", "domains", "sourcing", "market", "campaigns"]).delete()
         item = archive.create("before_upgrade")
         transaction.set_rollback(True)
     return item

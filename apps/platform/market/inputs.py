@@ -7,6 +7,7 @@ from datetime import date
 from decimal import Decimal
 import re
 
+from domains import PublicInputError
 from research.competition import reviews
 from research.competition.competitors import _parse_product
 from research.competition.models import CategoryTreeResult, CompetitorAnalysisResult, PriceRange
@@ -50,7 +51,7 @@ def complete_sample():
 
 def _only(row, keys):
     if not isinstance(row, dict) or row.keys() - set(keys.split()):
-        raise ValueError("请核对授权文件的标准字段")
+        raise PublicInputError("请核对授权文件的标准字段")
 
 
 def _competitors(rows, keyword, source, observed):
@@ -59,7 +60,7 @@ def _competitors(rows, keyword, source, observed):
         _only(row, "asin title brand price rating review_count period bsr")
         asin = text(row, "asin").upper()
         if not re.fullmatch("[A-Z0-9]{10}", asin):
-            raise ValueError("请核对 Amazon ASIN")
+            raise PublicInputError("请核对 Amazon ASIN")
         if asin in seen:
             continue
         item = _parse_product(row | dict(asin=asin, price=price(row)), seen)
@@ -102,7 +103,7 @@ def _suppliers(rows, keyword, source):
     for i, row in enumerate(rows, 1):
         _only(row, "supplier_id name platform price currency spec min_order_qty unit store_rating total_revenue")
         if row.get("unit") != "件" or row.get("currency") != "USD":
-            raise ValueError("报价请按美元每件提供")
+            raise PublicInputError("报价请按美元每件提供")
         quote = _parse_record(row | dict(contact_info="未留存", product_url="未留存"), i)
         items.append(_to_supplier(quote))
     return SupplierSourcingResult(
@@ -136,18 +137,18 @@ def _expenses(expenses, scope, source):
 
 def prepare(dataset, scope, source):
     if not isinstance(dataset, dict) or dataset.keys() - set(DATASETS):
-        raise ValueError("请提供标准调研数据")
+        raise PublicInputError("请提供标准调研数据")
     keyword, observed = scope["keyword"], scope["observed"]
     for key in DATASETS[:-1]:
         if not isinstance(dataset.get(key, []), list):
-            raise ValueError("调研记录应为数组")
+            raise PublicInputError("调研记录应为数组")
     months = _months(observed)
     trend = {}
     for row in dataset.get("trend", []):
         _only(row, "month value")
         month = text(row, "month")
         if month in trend:
-            raise ValueError("趋势月份重复")
+            raise PublicInputError("趋势月份重复")
         trend[month] = row["value"]
     points = tuple(TrendPoint(m, trend[m]) for m in months if m in trend)
     market, competitors = _competitors(dataset.get("competitors", []), keyword, source, observed)

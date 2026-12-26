@@ -62,6 +62,8 @@ INSTALLED_APPS = [
     "periods.review",
     "domains",
     "sourcing",
+    "market",
+    "campaigns",
     "maintenance",
     "workspaces",
 ]

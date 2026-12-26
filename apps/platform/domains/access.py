@@ -8,7 +8,9 @@ from .models import Assignment
 
 SUPPLY = {"planner": "计划员", "buyer": "采购员", "manager": "采购经理",
           "controller": "财务审批", "director": "负责人", "stock_reader": "库存查阅"}
-ROLES = {**SUPPLY}
+MARKET = {"operator": "运营"}
+CAMPAIGNS = {**MARKET, "ads_lead": "广告负责人"}
+ROLES = {**SUPPLY, **CAMPAIGNS}
 WAREHOUSES = ["CN", "OVERSEAS", "FBA"]
 
 

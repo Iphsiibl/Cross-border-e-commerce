@@ -31,6 +31,8 @@ from periods.models import Snapshot
 from periods.review.models import ReviewEvent
 from domains.models import Assignment, Operation
 from sourcing.models import SupplyBook
+from market.models import ResearchBook
+from campaigns.models import CampaignBook
 from records.models import Record, RecordEvent
 from syncjobs.models import Job, JobEvent, SyncOrder
 from workbench.models import Notification, ScopeEvent
@@ -76,6 +78,8 @@ _TABLES = {
     Assignment: "id member_id member_revision shop_id revision actor time roles warehouses reason",
     Operation: "id domain shop_id revision member_id actor username time action key digest",
     SupplyBook: "id shop_id revision state",
+    ResearchBook: "id shop_id revision state",
+    CampaignBook: "id shop_id revision state",
 }
 _IMPORTS = {model._meta.db_table for model in (Batch, Entry, ImportEvent)}
 _JOBS = {model._meta.db_table for model in (Job, SyncOrder, JobEvent)}
@@ -83,6 +87,7 @@ _QUALITY = {model._meta.db_table for model in (SourceRule, Conflict, Scan)}
 _PERIODS = {Snapshot._meta.db_table}
 _REVIEW = {ReviewEvent._meta.db_table}
 _SUPPLY = {model._meta.db_table for model in (Assignment, Operation, SupplyBook)}
+_MARKET = {ResearchBook._meta.db_table, CampaignBook._meta.db_table}
 _USERS = "auth_user"
 _MAINTENANCE = "maintenance_maintenanceevent"
 _COLUMNS = {model._meta.db_table: fields.split() for model, fields in _TABLES.items()}
@@ -121,8 +126,12 @@ def _review_version() -> dict[str, str]:
     return {"app": "V1.3/T-802", "database": _period_version()["database"] + ".review-1", "spec": "FR-097/1"}
 
 
-def versions() -> dict[str, str]:
+def _supply_version() -> dict[str, str]:
     return {"app": "V1.4/T-911", "database": _review_version()["database"] + ".domains-1.sourcing-1", "spec": "FR-098/1"}
+
+
+def versions() -> dict[str, str]:
+    return {"app": "V1.5/T-921", "database": _supply_version()["database"] + ".market-1.campaigns-1", "spec": "FR-099/1"}
 
 
 # 只允许从完整的既有版本升级。检查旧文件时无需访问原库或迁移记录。
@@ -133,6 +142,7 @@ _EXTENSIONS = [
     ("periods", _PERIODS, _quality_version),
     ("review", _REVIEW, _period_version),
     ("domains", _SUPPLY, _review_version),
+    ("market", _MARKET, _supply_version),
 ]
 
 

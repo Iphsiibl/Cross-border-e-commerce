@@ -4,6 +4,7 @@ from dataclasses import replace
 from decimal import Decimal
 import json
 
+from domains import PublicInputError
 from research.config import load_config
 from research.interface.samples import build_pipeline_sample, sample_keyword
 from research.pipeline import run_research_pipeline
@@ -56,7 +57,7 @@ def _run(state, data, ctx):
     if scenario == "custom":
         dataset = data.get("dataset")
         if not isinstance(dataset, dict) or not dataset or dataset.keys() - set(DATASETS):
-            raise ValueError("请核对授权文件字段")
+            raise PublicInputError("请核对授权文件字段")
         permit = sources.authorized(state, data, ctx, "file", dataset)
         rating, reason = (text(data, k, required=False) for k in ("rating", "reason"))
         source = dict(site=permit["site"], permit_id=permit["id"], rating=rating, reason=reason)
@@ -67,7 +68,7 @@ def _run(state, data, ctx):
         if not ctx["demo"]:
             raise PermissionError
         if scenario not in ("five", "down", "full") or keyword != sample_keyword():
-            raise ValueError("演练仅支持固定样例")
+            raise PublicInputError("演练仅支持固定样例")
         source = dict(site="合成演练", permit_id=None, rating="演练", reason="仅验证流程与评分门槛")
         dataset = None
         if scenario == "full":
@@ -121,13 +122,13 @@ def _decide(state, data, ctx):
     report = record(state, "reports", data.get("report_id"))
     decision = text(data, "decision")
     if decision not in ("采纳", "搁置", "补证") or report["decision"]:
-        raise ValueError("请为未决报告选择评审结论")
+        raise PublicInputError("请为未决报告选择评审结论")
     if decision == "采纳":
         if report["scenario"] == "custom":
             sources.authorized(state, report, ctx, "file", report["dataset"])
         current = sources.evidence(state, report, ctx)
         if report["pending"] or current["pending"] or current["conflict_id"] != report["conflict_id"]:
-            raise ValueError("请先复核争议数据并生成新报告")
+            raise PublicInputError("请先复核争议数据并生成新报告")
     report["decision"] = dict(decision=decision, reason=text(data, "reason"), **stamp(ctx))
 
 
@@ -136,7 +137,7 @@ def _launch(state, data, ctx):
     launched = day(data, "date")
     if (report["launch"] or (report["decision"] or {}).get("decision") != "采纳"
             or launched < report["as_of"]):
-        raise ValueError("仅可对已采纳的报告按时间顺序登记上市")
+        raise PublicInputError("仅可对已采纳的报告按时间顺序登记上市")
     report["launch"] = dict(sku=text(data, "sku"), date=launched, source=text(data, "source"), **stamp(ctx))
 
 
@@ -145,7 +146,7 @@ def _retrospect(state, data, ctx):
     observed = day(data, "observed")
     if (not report["launch"] or report["retrospect"] or observed < report["launch"]["date"]
             or data.get("currency") != report["currency"]):
-        raise ValueError("请按上市时间和同一币种录入复盘")
+        raise PublicInputError("请按上市时间和同一币种录入复盘")
     actual = price(data)
     difference = None if report["price"] is None else str(Decimal(actual) - Decimal(report["price"]))
     report["retrospect"] = dict(observed=observed, sales=number(data, "sales", 0), price=actual,
@@ -163,8 +164,8 @@ def apply(state, action, data, ctx):
             or ctx["currency"] != "USD"):
         raise PermissionError
     if not isinstance(data, dict) or (action in ("permit", "collect", "run") and data.get("market") != "US"):
-        raise ValueError("请核对美国站调研输入")
+        raise PublicInputError("请核对美国站调研输入")
     try:
         _HANDLERS[action](state, data, ctx)
     except (KeyError, TypeError, ArithmeticError, OverflowError) as exc:
-        raise ValueError("请核对调研数据字段和数值") from exc
+        raise PublicInputError("请核对调研数据字段和数值") from exc

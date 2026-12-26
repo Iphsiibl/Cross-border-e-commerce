@@ -15,6 +15,7 @@ from ads.proposals import (
     AdActionType, AdProposalService, L2_APPROVAL_NODE, ProposalRequest,
     SampleInfo, SearchTermClaimRequest, evaluate_search_term_claim,
 )
+from domains import PublicInputError
 from finance.basis.model import to_decimal
 from finance.precision import display_percent, money_result, parse_cents, ratio_meets_threshold, ratio_percent
 
@@ -51,7 +52,7 @@ def sample():
 
 def _text(value):
     if not isinstance(value, str) or not value.strip() or "\x00" in value:
-        raise ValueError("请补齐有效的文本和原始依据。")
+        raise PublicInputError("请补齐有效的文本和原始依据。")
     value.encode()
     return value.strip()
 
@@ -59,22 +60,25 @@ def _text(value):
 def _date(value):
     day = date.fromisoformat(_text(value))
     if day.isoformat() != value:
-        raise ValueError("日期应为 YYYY-MM-DD。")
+        raise PublicInputError("日期应为 YYYY-MM-DD。")
     return day
 
 
 def _get(rows, pk):
     if type(pk) is not int or not 1 <= pk <= len(rows) or rows[pk - 1]["id"] != pk:
-        raise ValueError("未找到对应的记录。")
+        raise PublicInputError("未找到对应的记录。")
     return rows[pk - 1]
 
 
 def _cents(value):
-    amount = to_decimal(_text(value))
-    cents = money_result(amount).cents
-    if amount < 0 or parse_cents(cents).exact != amount:
-        raise ValueError("广告金额须为可精确换算为分的非负主单位文本。")
-    return cents
+    try:
+        amount = to_decimal(_text(value))
+        cents = money_result(amount).cents
+        if amount >= 0 and parse_cents(cents).exact == amount:
+            return cents
+    except (ValueError, ArithmeticError):
+        pass
+    raise PublicInputError("广告金额须为可精确换算为分的非负主单位文本。")
 
 
 def _identity(ctx, *, lead=False):
@@ -86,15 +90,15 @@ def _identity(ctx, *, lead=False):
 
 def _fact(row, i, ctx):
     if not isinstance(row, dict) or row.keys() - _ROW:
-        raise ValueError("广告报表含未识别的字段。")
+        raise PublicInputError("广告报表含未识别的字段。")
     if row.get("shop") != ctx["shop"]:
         raise PermissionError("请仅提交当前授权店铺的报表。")
     for key in ("campaign", "currency", *_LEVELS):
         row[key] = _text(row[key]) if row.get(key) not in (None, "") else ""
     if row["currency"] and not re.fullmatch("[A-Z]{3}", row["currency"]):
-        raise ValueError("币种格式不正确。")
+        raise PublicInputError("币种格式不正确。")
     if any(type(row.get(k)) is not int or row[k] < 0 for k in ("impressions", "clicks", "orders")):
-        raise ValueError("广告计数须为非负整数。")
+        raise PublicInputError("广告计数须为非负整数。")
     if row.get("total_sales") not in (None, ""):
         _cents(row["total_sales"])
     return AdFact(
@@ -172,7 +176,7 @@ def _unique(rows, refs, blocked):
 def _report(data, ctx):
     rows = data["rows"]
     if not isinstance(rows, list) or not rows:
-        raise ValueError("请提供逐行广告报表。")
+        raise PublicInputError("请提供逐行广告报表。")
     try:
         zone = ZoneInfo(ctx["timezone"])
     except (ZoneInfoNotFoundError, ValueError, TypeError):
@@ -181,7 +185,7 @@ def _report(data, ctx):
     cutoff = _date(data["cutoff"])
     now = datetime.fromisoformat(ctx["time"])
     if cutoff >= (now.astimezone(zone) if zone else now).date() or cutoff < scope.end:
-        raise ValueError("截点需覆盖报表结束日，且必须是站点已结束的业务日。")
+        raise PublicInputError("截点需覆盖报表结束日，且必须是站点已结束的业务日。")
     facts = [_fact(row, i, ctx) for i, row in enumerate(rows, 1)]
     grouped = group_facts(facts, cutoff, scope=scope)
     blocked = [{"line": row.index + 1, "reason": "。".join(row.reasons)} for row in grouped.blocked]
@@ -254,20 +258,20 @@ def _proposal(state, data, ctx):
     baseline = _get(state.get("reports", []), data["report_id"])
     group = _get(baseline["groups"], data["group_id"])
     if not group["mature"] or group["acos"] is None:
-        raise ValueError("归因未成熟或缺少可比 ACOS，请先补证。")
+        raise PublicInputError("归因未成熟或缺少可比 ACOS，请先补证。")
     if _date(data["start"]) <= _date(baseline["cutoff"]) or _date(data["end"]) < _date(data["start"]):
-        raise ValueError("观察期须在基准截点之后。")
+        raise PublicInputError("观察期须在基准截点之后。")
     variable = AdActionType(data["variable"])
     if variable == AdActionType.NEGATIVE_KEYWORD:
         term = _text(data["after"])
         matching = [r for r in group["drill"] if r["level"] == "term"
                     and baseline["rows"][r["refs"][0] - 1]["term"] == term]
         if data["before"] != "" or len(matching) != 1 or matching[0]["notes"]:
-            raise ValueError("否定词须为一条有足够样本和唯一依据的搜索词。")
+            raise PublicInputError("否定词须为一条有足够样本和唯一依据的搜索词。")
     elif _cents(data["before"]) == _cents(data["after"]):
-        raise ValueError("请填写单一、不同的调整前后值。")
+        raise PublicInputError("请填写单一、不同的调整前后值。")
     if to_decimal(_text(data["stop_acos"])) <= 0:
-        raise ValueError("请填写有效的 ACOS 停止线。")
+        raise PublicInputError("请填写有效的 ACOS 停止线。")
     _links(data, baseline, group, ctx)
     proposal = dict(data, actor=ctx["actor"], username=ctx["username"], campaign=group["campaign"],
                     sku=group["sku"], currency=group["currency"], window=group["window"],
@@ -280,7 +284,7 @@ def _proposal(state, data, ctx):
 def _decide(state, data, ctx):
     item = _get(state.get("proposals", []), data["id"])
     if item["status"] != "pending" or type(data["approve"]) is not bool:
-        raise ValueError("请确认未审批的建议。")
+        raise PublicInputError("请确认未审批的建议。")
     if {item["actor"], item["username"]}.intersection((ctx["actor"], ctx["username"])):
         raise PermissionError("发起人不得自审。")
     if data["approve"]:
@@ -299,7 +303,7 @@ def _dimensions(report, group):
 def _record(state, data):
     item = _get(state.get("proposals", []), data["proposal_id"])
     if item["status"] != "approved" or any(e["proposal_id"] == item["id"] for e in state.get("experiments", [])):
-        raise ValueError("仅可对已批准且未复盘的建议登记一次人工实验。")
+        raise PublicInputError("仅可对已批准且未复盘的建议登记一次人工实验。")
     base = _get(state["reports"], item["report_id"])
     before = _get(base["groups"], item["group_id"])
     report = _get(state["reports"], data["report_id"])
@@ -310,9 +314,9 @@ def _record(state, data):
             or any(before[k] != after[k] for k in ("window", "currency", "campaign"))
             or _dimensions(base, before) != _dimensions(report, after)
             or any(base[k] != report[k] for k in ("shop", "site", "timezone"))):
-        raise ValueError("请提供同一范围、归因已成熟且覆盖观察期的后续报表。")
+        raise PublicInputError("请提供同一范围、归因已成熟且覆盖观察期的后续报表。")
     if type(data["promotion"]) is not bool:
-        raise ValueError("请确认是否发生促销。")
+        raise PublicInputError("请确认是否发生促销。")
     interference = _text(data["interference"]) if data["interference"] != "" else ""
     stop = ratio_meets_threshold(to_decimal(after["spend"]), to_decimal(after["sales"]), to_decimal(item["stop_acos"]))
     conclusion = ("存在促销或其他干扰，不可归因于单一改动。" if data["promotion"] or interference
@@ -328,7 +332,7 @@ def apply(state: dict, action: str, data: dict, ctx: dict) -> None:
     if not isinstance(action, str) or action not in ACTIONS or not set(ctx["roles"]).intersection(ACTIONS[action]):
         raise PermissionError("当前广告岗位无权执行该操作。")
     if not isinstance(data, dict) or data.keys() != sample()[action].keys():
-        raise ValueError("请仅提供本次广告操作需要的字段。")
+        raise PublicInputError("请仅提供本次广告操作需要的字段。")
     data = deepcopy(data)
     if action == "decide":
         _decide(state, data, ctx)

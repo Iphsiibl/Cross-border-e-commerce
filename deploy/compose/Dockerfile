@@ -36,6 +36,10 @@ COPY apps/platform/syncjobs/ ./syncjobs/
 COPY apps/platform/periods/ ./periods/
 COPY apps/platform/domains/ ./domains/
 COPY apps/platform/sourcing/ ./sourcing/
+COPY apps/platform/market/ ./market/
+COPY apps/platform/campaigns/ ./campaigns/
+COPY src/research/ ./src/research/
+COPY src/ads/ ./src/ads/
 COPY src/supply/ ./src/supply/
 COPY src/access/ ./src/access/
 COPY src/finance/ ./src/finance/

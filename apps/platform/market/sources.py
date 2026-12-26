@@ -6,6 +6,8 @@ import json
 import re
 from urllib.parse import urlsplit
 
+from domains import PublicInputError
+
 FIELDS = ("price", "currency", "product", "variant", "spec")
 DATASETS = ("competitors", "trend", "reviews", "keywords", "quotes", "expenses")
 METHODS = ("api", "page", "file", "manual")
@@ -23,7 +25,7 @@ def text(data, key, *, required=True):
 def day(data, key):
     value = text(data, key)
     if date.fromisoformat(value).isoformat() != value:
-        raise ValueError("日期须为 YYYY-MM-DD")
+        raise PublicInputError("日期须为 YYYY-MM-DD")
     return value
 
 
@@ -37,9 +39,9 @@ def number(data, key, minimum=1, maximum=None):
 def price(data, key="price", *, allow_zero=False):
     raw = data.get(key)
     if not isinstance(raw, (int, str)) or not re.fullmatch(r"[0-9]{1,16}(?:\.[0-9]{1,8})?", str(raw)):
-        raise ValueError("价格须用十进制文本")
+        raise PublicInputError("价格须用十进制文本")
     if not allow_zero and Decimal(raw) <= 0:
-        raise ValueError("价格须大于零")
+        raise PublicInputError("价格须大于零")
     return str(raw)
 
 
@@ -49,7 +51,7 @@ def stamp(ctx):
 
 def record(state, group, id_):
     if type(id_) is not int or not 1 <= id_ <= len(state.get(group, [])):
-        raise ValueError("未找到对应记录")
+        raise PublicInputError("未找到对应记录")
     return state[group][id_ - 1]
 
 
@@ -57,7 +59,7 @@ def _site(data):
     value = text(data, "site").lower()
     if (len(value) > 253 or not re.fullmatch(r"(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}", value)
             or value.endswith((".local", ".internal", ".localhost"))):
-        raise ValueError("请填写已核准公开域名")
+        raise PublicInputError("请填写已核准公开域名")
     return value
 
 
@@ -74,14 +76,14 @@ def permit(state, data, ctx):
     def options(key, allowed):
         raw = data.get(key)
         if not isinstance(raw, list) or not raw or any(item not in allowed for item in raw):
-            raise ValueError("请核对许可范围")
+            raise PublicInputError("请核对许可范围")
         return list(dict.fromkeys(raw))
 
     flags = {k: data.get(k) for k in ("terms", "robots", "enabled")}
     if any(type(v) is not bool for v in flags.values()):
-        raise ValueError("请明确许可开关")
+        raise PublicInputError("请明确许可开关")
     if data.get("purpose") != "选品调研" or data.get("retention") != "仅标准字段":
-        raise ValueError("仅支持选品调研、仅留存标准字段")
+        raise PublicInputError("仅支持选品调研、仅留存标准字段")
     item = dict(id=len(state.get("permits", [])) + 1, site=_site(data), market="US",
                 evidence=text(data, "evidence"), purpose=data["purpose"], retention=data["retention"],
                 expires=day(data, "expires"), methods=options("methods", METHODS),
@@ -104,7 +106,7 @@ def authorized(state, data, ctx, method, fields):
 def _unique(pairs):
     result = dict(pairs)
     if len(result) != len(pairs):
-        raise ValueError("不能有重复字段")
+        raise PublicInputError("不能有重复字段")
     return result
 
 
@@ -131,7 +133,7 @@ class _Page(HTMLParser):
         self.close()
         product, = self.products
         if product["@type"] != "Product" or "hasVariant" in product or "isVariantOf" in product:
-            raise ValueError("请核对商品变体")
+            raise PublicInputError("请核对商品变体")
         offer = product["offers"]
         return dict(product=product["sku"], variant=product["color"], spec=product["size"],
                     price=offer["price"], currency=offer["priceCurrency"])
@@ -144,13 +146,13 @@ def _parse(body, method):
     result = []
     for row in rows:
         if not isinstance(row, dict) or set(row) != set(FIELDS):
-            raise ValueError("字段缺失或变化")
+            raise PublicInputError("字段缺失或变化")
         item = {key: text(row, key) for key in FIELDS if key != "price"}
         if not re.fullmatch("[A-Z]{3}", item["currency"]):
-            raise ValueError("缺少币种")
+            raise PublicInputError("缺少币种")
         result.append(item | {"price": price(row)})
     if not result:
-        raise ValueError("空批次")
+        raise PublicInputError("空批次")
     return result
 
 
@@ -161,7 +163,7 @@ def _replay(batch, responses, permit, clock):
     next_at = max(now, datetime.fromisoformat(clock.get(site, batch["time"])))
     for reply in responses[:1 + permit["retries"]]:
         if not isinstance(reply, dict):
-            raise ValueError("请核对回放响应")
+            raise PublicInputError("请核对回放响应")
         if next_at.date().isoformat() > permit["expires"]:
             return "denied", "回放时许可已到期", []
         now = next_at
@@ -227,7 +229,7 @@ def collect(state, data, ctx):
         raise PermissionError
     responses = data.get("responses")
     if not isinstance(responses, list) or not responses:
-        raise ValueError("请提供离线回放响应")
+        raise PublicInputError("请提供离线回放响应")
     keyword = text(data, "keyword")
     latest = max((r["observed"] for r in state.get("records", [])
                   if r["site"] == site and r["keyword"] == keyword), default=None)
@@ -259,7 +261,7 @@ def resolve(state, data, ctx):
     conflict = record(state, "conflicts", data.get("conflict_id"))
     chosen = record(state, "records", data.get("record_id"))
     if conflict["status"] != "pending" or chosen["id"] not in conflict["refs"] or chosen["pending"]:
-        raise ValueError("请选择待核冲突中评级依据齐全的记录")
+        raise PublicInputError("请选择待核冲突中评级依据齐全的记录")
     authorized(state, chosen, ctx, chosen["method"], FIELDS)
     conflict.update(status="resolved", record_id=chosen["id"], reason=text(data, "reason"), **stamp(ctx))
 

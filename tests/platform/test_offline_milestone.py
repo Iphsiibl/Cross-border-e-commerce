@@ -20,3 +20,15 @@ def test_probe_rejects_an_existing_or_unrelated_project(name):
 
     with pytest.raises(ValueError):
         check_project(name)
+
+
+def test_operations_offline_only_stages_accepted_probes():
+    import io
+    import tarfile
+    from verify_offline_stack import _scripts
+
+    def names(enabled):
+        with tarfile.open(fileobj=io.BytesIO(_scripts(operations=enabled))) as scripts:
+            return set(scripts.getnames())
+
+    assert names(True) - names(False) == {"m1/verify_market_stack.py", "m1/verify_supply_stack.py"}

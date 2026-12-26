@@ -17,7 +17,7 @@ from accounts.models import WorkspaceMembership
 from workbench.services import ScopeDenied, require_shop
 from workspaces.models import Shop, Workspace
 from workspaces.services import WorkspaceNotConfigured
-from . import access
+from . import PublicInputError, access
 from .models import Assignment, Operation
 
 
@@ -73,6 +73,8 @@ def endpoint(view):
             return error_response("domain_denied", "当前身份、店铺或业务岗位无权执行此操作。", 403)
         except access.Conflict:
             return error_response("revision_conflict", "版本或操作内容已变更，请刷新后再核对。", 409)
+        except PublicInputError as exc:
+            return error_response("invalid_operation", str(exc), 400)
         except (ValueError, KeyError, TypeError, IndexError, ArithmeticError, RecursionError, RequestDataTooBig):
             return error_response("invalid_operation", "请核对输入、前序状态、数值与凭证。", 400)
         except DatabaseError:
@@ -90,6 +92,10 @@ def duties(request, data):
     return json_response(access.options(request.platform_scope))
 
 
+def _supports_research(shop):
+    return shop.site == "US" and shop.currency == "USD"
+
+
 @require_GET
 @endpoint
 def links(request, data):
@@ -102,7 +108,26 @@ def links(request, data):
     options = {}
     if roles.intersection(access.SUPPLY):
         options["supply"] = "供应链"
+    if _supports_research(shop) and roles.intersection(access.MARKET):
+        options["market"] = "选品评审"
+    if roles.intersection(access.CAMPAIGNS):
+        options["campaigns"] = "广告经营"
     return json_response({"links": options})
+
+
+@require_GET
+@endpoint
+def notices(request, data):
+    from accounts.grants import is_manager
+    from market.models import ResearchBook
+
+    if data:
+        raise ValueError
+    scope = request.platform_scope
+    if not is_manager(scope):
+        raise PermissionError
+    states = ResearchBook.objects.filter(shop__workspace=scope.workspace).values_list("state", flat=True)
+    return json_response({"sources": sum(len(state.get("alerts", [])) for state in states)})
 
 
 def _domain(domain):
@@ -110,6 +135,14 @@ def _domain(domain):
         from sourcing.models import SupplyBook
         from sourcing import planning, purchasing
         return SupplyBook, access.SUPPLY, (planning, purchasing)
+    if domain == "market":
+        from market.models import ResearchBook
+        from market import research
+        return ResearchBook, access.MARKET, (research,)
+    if domain == "campaigns":
+        from campaigns.models import CampaignBook
+        from campaigns import analysis
+        return CampaignBook, access.CAMPAIGNS, (analysis,)
     raise PermissionError
 
 
@@ -120,13 +153,17 @@ def _context(request, domain, code):
         shop = Shop.objects.select_for_update().get(pk=shop.pk)
     model, allowed, modules = _domain(domain)
     assignment = Assignment.objects.filter(shop=shop, member=scope.membership).order_by("-revision").first()
-    roles = [r for r in access.active(scope, shop, assignment) if r in allowed]
-    if not roles:
+    granted = access.active(scope, shop, assignment)
+    roles = [r for r in granted if r in allowed]
+    if not roles or (domain == "market" and not _supports_research(shop)):
         raise PermissionError
     ctx = dict(shop=shop.code, demo=scope.workspace.kind == Workspace.Kind.DEMO,
                actor=scope.identity.actor, username=scope.identity.username, roles=roles,
                warehouses=assignment.warehouses, time=timezone.now().isoformat(),
                site=shop.site, currency=shop.currency, timezone=shop.timezone)
+    if domain == "campaigns":
+        from .references import campaign_links
+        ctx["links"] = campaign_links(request, shop, granted)
     book = model.objects.filter(shop=shop).first() or model(shop=shop)
     return book, modules, ctx
 
@@ -139,7 +176,7 @@ def _apply(request, domain, data, book, modules, ctx, events):
     module = next((m for m in modules if action in m.ACTIONS), None)
     if not module or not set(module.ACTIONS[action]).intersection(ctx["roles"]):
         raise PermissionError
-    if {"actor", "username", "roles", "role", "authorized", "workspace", "demo"}.intersection(body):
+    if {"actor", "username", "roles", "role", "authorized", "workspace", "demo", "links"}.intersection(body):
         raise ValueError
     digest = sha256(json.dumps([action, body], sort_keys=True).encode()).hexdigest()
     member = request.platform_scope.membership

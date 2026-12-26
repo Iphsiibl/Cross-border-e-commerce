@@ -52,12 +52,12 @@ def test_review_and_export_permissions_and_backup(folder, writer):
 
 
 def test_previous_period_tables_accepted_only_before_migration(folder, monkeypatch):
-    names = [t for t in connection.introspection.table_names() if not t.startswith(("review_", "domains_", "sourcing_"))]
+    names = [t for t in connection.introspection.table_names() if not t.startswith(("review_", "domains_", "sourcing_", "market_", "campaigns_"))]
     with monkeypatch.context() as patch, transaction.atomic():
         patch.setattr(connection.introspection, "table_names", lambda *a, **kw: names)
         with pytest.raises(archive.BackupError):
             archive.create("before_upgrade")
-        MigrationRecorder.Migration.objects.filter(app__in=["review", "domains", "sourcing"]).delete()
+        MigrationRecorder.Migration.objects.filter(app__in=["review", "domains", "sourcing", "market", "campaigns"]).delete()
         saved = archive.create("before_upgrade")
         transaction.set_rollback(True)
     assert archive.inspect(saved["id"])["versions"]["app"] == "V1.3/T-801"

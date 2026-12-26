@@ -4,6 +4,8 @@
 !src/finance/**
 !src/access/**
 !src/supply/**
+!src/research/**
+!src/ads/**
 **/.env
 **/.env.*
 **/__pycache__

@@ -54,6 +54,14 @@ def _probe():
 
     if "keys" in message:
         after_restart(login, *message["keys"])
+        if message["operations"]:
+            from verify_supply_stack import load
+            market = load(login("finance"), "market")
+            ads = load(login("finance"), "campaigns")
+            assert market["state"]["reports"][-1]["score"] == "73.5"
+            assert ads["state"]["proposals"][-1]["snapshot_id"] == message["keys"][2]
+            assert not ads["links"]["inventory"]
+            print("PASS 断网回切后保留选品历史和广告引用，库存权限仍已撤销")
         report = call(login("manager"), "operations/summary")[1]
         assert report["tasks"]["total"] == 1 and report["model"]["calls"] == 0
         return
@@ -97,20 +105,25 @@ def _probe():
         print("PASS 质量报告、三类取证引用、规则降级、失败告警与零模型调用")
 
     keys = exercise(login, inspect_first=inspect_first)
+    if message["operations"]:
+        from verify_market_stack import exercise_market
+        snapshot = call(login("finance"), f"periods/{keys[2]}?shop=US-01")[1]
+        exercise_market(admin, login, snapshot)
     print(json.dumps(keys))
 
 
-def _scripts():
+def _scripts(*, operations=False):
     # 仅向一次性容器的临时目录传输本次验证所需脚本，不共享宿主机目录。
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as bundle:
-        for name in ("offline", "review", "period", "import", "record", "running"):
+        extra = ("market", "supply") if operations else ()
+        for name in ("offline", "review", "period", "import", "record", "running", *extra):
             file = Path(__file__).with_name(f"verify_{name}_stack.py")
             bundle.add(file, arcname="m1/" + file.name, recursive=False)
     return stream.getvalue()
 
 
-def verify():
+def verify(*, operations=False):
     project = "m1verifyoffline" + secrets.token_hex(8)
     check_project(project)
     root = Path(__file__).resolve().parents[2]
@@ -139,7 +152,8 @@ def verify():
         print("PASS 五个服务只连接两个内部网络，无宿主机端口映射")
 
     app = project + "-app-1"
-    payload = dict(project=project, creds={n: dict(username=n, password="Tw!" + secrets.token_urlsafe(24))
+    payload = dict(project=project, operations=operations,
+                   creds={n: dict(username=n, password="Tw!" + secrets.token_urlsafe(24))
                                            for n in ("manager", "viewer", "finance")})
 
     def phase():
@@ -156,7 +170,7 @@ def verify():
     try:
         docker(*compose, "up", "-d", "--no-build", "--pull", "never", "--wait", capture=False)
         isolated()
-        docker("cp", "-", app + ":/tmp", data=_scripts())
+        docker("cp", "-", app + ":/tmp", data=_scripts(operations=operations))
         payload["keys"] = json.loads(phase()[-1])
         docker("restart", app)
         isolated()
@@ -168,6 +182,8 @@ def verify():
 if __name__ == "__main__":
     if sys.argv[1:] == ["--probe"]:
         _probe()
+    elif sys.argv[1:] == ["--operations"]:
+        verify(operations=True)
     elif len(sys.argv) == 1:
         verify()
     else:
