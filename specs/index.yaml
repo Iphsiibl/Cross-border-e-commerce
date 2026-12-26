@@ -150,7 +150,7 @@ tasks:
       核验三类扫描入口、来源版本、成本冲突隔离与人工取证、更正后历史可读。完成 V1.2 离线回归。
   T-801:
     title: 固定账期快照并复用利润桥及结算匹配
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-594, ACC-595]
     depends_on: [T-103, T-104, T-105, T-705]
     write_scope:
@@ -162,6 +162,12 @@ tasks:
       - deploy/compose/Dockerfile
       - tests/platform
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/platform/test_period_flow.py
+      - tests/platform/test_period_profit.py
+      - tests/platform/test_period_settlement.py
+      - tests/platform/test_period_web.py
+      - tests/platform/verify_period_stack.py
     verify: |-
       python -m pytest -q tests/finance tests/platform
       账期 A 核对 T1 利润、四对匹配和差异。分别回放缺汇率、缺共同明细、跨期和并发更正。
