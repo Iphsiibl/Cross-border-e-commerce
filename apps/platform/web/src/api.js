@@ -52,6 +52,7 @@ export const api = {
   runPeriod: body => request('/api/periods', { method: 'POST', body }),
   periodSnapshot: (shop, id) => request('/api/periods/' + encodeURIComponent(id) + '?' + query({ shop })),
   periodReview: (id, shop) => request('/api/periods/' + encodeURIComponent(id) + '/review?' + query({ shop })),
+  investigation: (id, shop, ref) => request('/api/periods/' + encodeURIComponent(id) + '/investigation?' + query({ shop, ref })),
   updateReview: (id, body) => request('/api/periods/' + encodeURIComponent(id) + '/review', { method: 'POST', body }),
   async exportPeriod(id, shop, fmt, sheet) {
     const params = query({ shop, fmt, sheet: fmt === 'csv' ? sheet : null })
@@ -80,6 +81,7 @@ export const api = {
   scheduleQuality: body => request('/api/imports/quality/schedule', { method: 'POST', body }),
   resolveQuality: body => request('/api/imports/quality/resolve', { method: 'POST', body }),
   operations: id => request('/api/operations' + (id ? '?' + new URLSearchParams({ trace_id: id }) : '')),
+  operationsSummary: () => request('/api/operations/summary'),
   maintenance: () => request('/api/maintenance'),
   backup: () => request('/api/maintenance/backup', { method: 'POST', body: {} }),
   verify: id => request('/api/maintenance/verify', { method: 'POST', body: { id } }),

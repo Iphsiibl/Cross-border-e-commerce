@@ -5,6 +5,7 @@ import { access } from '../imports'
 import { signed, sourceRows } from '../period'
 import { labels, refundsFor, reviewActions, reviewState, sheets, states, validAmount } from '../periodReview'
 import PeriodSources from './PeriodSources.vue'
+import PeriodInvestigation from './PeriodInvestigation.vue'
 
 const props = defineProps({ snapshot: Object, history: Array, identity: Object, tab: String })
 const emit = defineEmits(['denied'])
@@ -79,6 +80,8 @@ function save(blob, name) {
             <p v-if="item.evidence">已有凭证 · {{ item.evidence }}</p>
             <p v-if="item.correction_id">关联更正快照 #{{ item.correction_id }}</p>
             <p v-if="item.reason">复核记录 · {{ item.reason }}</p>
+            <PeriodInvestigation v-if="writer" :snapshot="snapshot" :identity="identity" :entry="item.ref"
+              @denied="emit('denied',$event)" />
             <div v-if="writer && item.state !== 'closed'" class="steps">
               <el-button v-if="item.state === 'open'" type="primary" :disabled="busy"
                 @click="post('claim',{ref:item.ref})">认领</el-button>
