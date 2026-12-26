@@ -161,6 +161,35 @@ def _table(snapshot: dict, review: dict, title: str):
         yield tuple(map(_text, (*context, currency, names, references, *fields)))
 
 
+def _review_parts(text: str):
+    """Excel 按 UTF-16 长度计数。为每个续列的安全前缀保留一个位置。"""
+    if len(text.encode("utf-16-le")) <= 2 * 32767:
+        yield text
+        return
+    start = units = 0
+    for index, char in enumerate(text):
+        width = 2 if ord(char) > 0xFFFF else 1
+        if units + width > 32766:
+            yield _text(text[start:index])
+            start, units = index, 0
+        units += width
+    yield _text(text[start:])
+
+
+def _excel_table(snapshot: dict, review: dict, title: str):
+    table = _table(snapshot, review, title)
+    if title != "差异":
+        yield from table
+        return
+    header = next(table)
+    rows = [(*row[:-1], *_review_parts(row[-1])) for row in table]
+    width = max(map(len, rows), default=len(header))
+    if width > 16384:
+        raise ValueError("复核记录超过 Excel 列数上限。")
+    yield header + tuple(f"复核记录续{i}" for i in range(1, width - len(header) + 1))
+    yield from rows
+
+
 def _workbook(snapshot: dict, review: dict) -> bytes:
     book = Workbook()
     book.remove(book.active)
@@ -171,16 +200,17 @@ def _workbook(snapshot: dict, review: dict) -> bytes:
         sheet = book.create_sheet(title)
         sheet.freeze_panes = "B2"
         sheet.sheet_view.showGridLines = False
-        for index, values in enumerate(_table(snapshot, review, title), 1):
+        for index, values in enumerate(_excel_table(snapshot, review, title), 1):
             for column, text in enumerate(values, 1):
-                if len(text) > 32767 or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", text):
+                if (len(text.encode("utf-16-le")) > 2 * 32767
+                        or re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", text)):
                     raise ValueError("Excel 无法完整表示该字段。")
                 cell = sheet.cell(index, column, text)
                 cell.data_type = "s"
                 cell.alignment = wrap
                 if index == 1:
                     cell.font, cell.fill = font, header
-                    width = 56 if text in ("原始引用", "复核记录") else 34 if text in (
+                    width = 56 if text.startswith(("原始引用", "复核记录")) else 34 if text in (
                         "观察截点", "假设", "下一步取证", "原因", "说明", "待补原因", "证据",
                     ) else 19
                     sheet.column_dimensions[get_column_letter(column)].width = width
