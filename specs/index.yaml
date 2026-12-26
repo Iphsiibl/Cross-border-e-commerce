@@ -176,7 +176,7 @@ tasks:
       账期 A 核对 T1 利润、四对匹配和差异。分别回放缺汇率、缺共同明细、跨期和并发更正。
   T-802:
     title: 锁期、双退款视图、差异复核与历史导出
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-596, ACC-597, ACC-598]
     depends_on: [T-801]
     write_scope:
@@ -194,12 +194,15 @@ tasks:
       - tests/platform/test_period_review_web.py
       - tests/platform/test_review_flow.py
       - tests/platform/verify_review_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 20880cd。ACC-596 两次并发复核仅一项成功，认领补证、锁期、关联同明细更正与人工关闭可追溯，伪造、缺证据及越权拒绝，后版锁定不改前版。T1 +10.00、T2 双侧 820.00，利润均为 380.00。ACC-597 退款两个独立视图保留原始月份，费用部分分摊 10 = 2.305 + 7.695，按原币核对、锁定冻结、跨月及缺值反例通过。ACC-598 python tests/platform/verify_review_stack.py --project m1verify802x --port 36424 在隔离 PostgreSQL 验证竞争、重启、两本 Excel 与十份 CSV 的来源引用、逐格比对、越权、备份回切与幂等复算。Edge 真实手录、导入、认领、补证、锁期和下载通过。Excel 超长复核记录分列保留。第二轮 Edge 双锁期、回查 T1、关联 T2、复核与关闭全程通过。
+      独立后端集成 39 项、导出 18、页面 12 项通过。未构建复核树的 WhiteNoise 静态目录提示在主树构建后消失。集成 python -m pytest -q tests/finance tests/platform 共 979 项通过，含新增分摊的复核专项 43 项通过。Django 检查与迁移检查无异常，npm run build 成功，主包 1029.08 kB 大小提示。
     verify: |-
       python -m pytest -q tests/finance tests/platform
       对照 T1 和 T2 跨重启导出，核对证据与人工关闭，验证未分配、重复退款、并发复核及越权。
   T-803:
     title: 证据调查、告警和 M1 断网联合验收
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-599]
     depends_on: [T-802]
     write_scope:
