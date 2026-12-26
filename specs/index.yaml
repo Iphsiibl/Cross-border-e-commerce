@@ -966,6 +966,7 @@ tasks:
     write_scope:
       - docs/architecture/decisions/0008-local-backup.md
       - apps/platform/README.md
+      - apps/platform/accounts/demo.py
       - apps/platform/entrypoint.py
       - apps/platform/audit
       - apps/platform/backup
