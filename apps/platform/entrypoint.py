@@ -41,7 +41,7 @@ def main() -> None:
 
     from django.core.management import call_command
 
-    call_command("migrate", "--noinput", verbosity=1)
+    call_command("safe_migrate", verbosity=1)
     os.execvp(GUNICORN_ARGS[0], GUNICORN_ARGS)
 
 

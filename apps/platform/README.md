@@ -49,7 +49,7 @@ Django 模块化单体 + Vue 3 / Element Plus 前端 + PostgreSQL，按 ADR-0006
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r apps/platform/requirements-dev.txt
-.\.venv\Scripts\python.exe apps/platform\manage.py migrate
+.\.venv\Scripts\python.exe apps/platform\manage.py safe_migrate
 .\.venv\Scripts\python.exe apps/platform\manage.py runserver 127.0.0.1:8001
 ```
 
@@ -143,6 +143,26 @@ docker network rm m1t601-iso-net
 ```powershell
 docker compose -p m1-t601 -f deploy/compose/compose.yaml down
 ```
+
+## 本地备份、恢复和升级
+
+管理员须先在 `deploy/compose/.env` 中显式设置 `PLATFORM_BACKUP_DIR=/var/lib/platform-backups`，
+再按上文重建应用容器。这个目录挂载独立命名卷 `backup-data`，与数据库卷和工作树分离。
+不指定时手工备份会告警，已有账号的实例遇到待执行迁移会停止。SQLite 开发时使用仓库外已存在、
+仅本机管理员可访问的绝对目录，另设独立的 `PLATFORM_SECRET_KEY`。妥善保管密钥，勿随意更换。
+备份含明文业务信息，勿提交或公开。不要用 `docker compose down -v` 删除业务实例的持久卷。
+
+1. 用管理员登录，打开「本地维护」，核对位置和版本，创建备份并查看时间、编号、条目数和耗时。
+2. 校验目标文件，预览全实例的记录版本、授权和事件数量。停止其他操作后明确确认恢复。
+   期间其他请求可能收到 503，稍后重试。失败时保留文件和原库，查看维护事件，排除目录权限或磁盘故障后再试。
+3. 恢复后用当前口令重新登录，复核店仓权限、记录笔数、金额和历史。要回到切换前状态，
+   对自动生成的恢复前副本重复校验、预览和确认。仅支持同实例、身份相符、版本匹配的恢复。
+4. 升级前保留当前应用版本和原库，先在隔离副本演练。容器入口使用 `safe_migrate`，
+   已有账号且有迁移时先生成备份。失败时停止升级并保留现场，回到匹配的应用和原库，复核后再开放。
+   首次引入维护表时，建表前失败从容器启动错误查看原因。重大批处理须接入 `maintenance.services.before_batch`。
+
+本版支持手工和重大操作前备份，无定时任务和自动清理。建议按日 7 天、按周 4 周、按月 12 个月安排保留，
+具体以本机管理员的保留策略为准。详见 [ADR-0008](../../docs/architecture/decisions/0008-local-backup.md)。
 
 ## 验证命令
 
