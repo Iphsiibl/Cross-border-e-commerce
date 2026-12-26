@@ -30,6 +30,7 @@ COPY apps/platform/records/ ./records/
 COPY apps/platform/backup/ ./backup/
 COPY apps/platform/maintenance/ ./maintenance/
 COPY apps/platform/observability/ ./observability/
+COPY apps/platform/imports/ ./imports/
 COPY src/finance/ ./src/finance/
 COPY --from=web /build/web/dist/ ./web/dist/
 RUN useradd --create-home --uid 10001 platform && chown -R platform:platform /app \
