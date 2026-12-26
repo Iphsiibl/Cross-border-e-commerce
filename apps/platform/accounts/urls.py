@@ -4,9 +4,11 @@ from __future__ import annotations
 
 from django.urls import path
 
-from accounts import views
+from accounts import demo, views
 
 urlpatterns = [
+    path("demo/identities", demo.choices),
+    path("demo/identity", demo.switch),
     path("health", views.health, name="api-health"),
     path("setup/status", views.setup_status, name="api-setup-status"),
     path("setup", views.setup, name="api-setup"),

@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from django.conf import settings
 from django.contrib.auth import authenticate
@@ -24,7 +24,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, OperationalError, transaction
 
-from accounts.models import AccountProfile, SetupState, WorkspaceMembership
+from accounts.models import AccountProfile, DEMO_ROLE, DEMO_USERNAME, SetupState, WorkspaceMembership
 from workspaces.models import Shop, Workspace
 from workspaces.services import (
     WorkspaceNotConfigured,
@@ -97,6 +97,8 @@ class Identity:
     shop: dict
     source: str
     roles: tuple[str, ...]
+    actor: str
+    can_switch: bool
 
     def to_payload(self) -> dict:
         return {
@@ -108,6 +110,8 @@ class Identity:
             "source": self.source,
             "roles": self.roles,
             "actions": sorted(actions_for(self.roles)),
+            "actor": self.actor,
+            "can_switch": self.can_switch,
         }
 
 
@@ -123,7 +127,7 @@ class Scope:
 
     @property
     def role_label(self) -> str:
-        return dict(AccountProfile.Role.choices).get(self.role, self.role)
+        return dict(AccountProfile.ROLE_CHOICES).get(self.role, self.role)
 
 
 @dataclass
@@ -156,6 +160,8 @@ class WorkspaceCreation:
 
 
 def actions_for(roles: tuple[str, ...]) -> set[str]:
+    if roles == (DEMO_ROLE,):
+        return {"read", "calculate", "save"}
     if not roles or not set(roles) <= set(AccountProfile.Role.values):
         return set()
     actions = {"read"}
@@ -179,7 +185,9 @@ def local_admin_exists() -> bool:
 
 def _validate_username(username: str) -> None:
     errors: list[str] = []
-    if not username:
+    if username == DEMO_USERNAME:
+        errors.append("该标识已保留给内置演示身份。")
+    elif not username:
         errors.append("账号标识不能为空。")
     else:
         probe = User(username=username)
@@ -277,6 +285,10 @@ def identity_for(user: User) -> Identity:
             or member.shop.workspace_id != member.workspace_id or not actions_for(member.roles)):
         raise AccountNotProvisioned("账号或授权已失效。")
     workspace = member.workspace
+    if member.role == DEMO_ROLE and (
+        user.username != DEMO_USERNAME or workspace.kind != Workspace.Kind.DEMO
+    ):
+        raise AccountNotProvisioned("演示身份仅在演示工作区可用。")
     shop = member.shop
     demo_label = (member.initial_admin and workspace.kind == "demo"
                   and shop.code == settings.PLATFORM_DEMO_SHOP_CODE)
@@ -290,7 +302,9 @@ def identity_for(user: User) -> Identity:
         username=user.get_username(),
         role=member.role,
         roles=member.roles,
-        role_label="、".join(AccountProfile.Role(role).label for role in member.roles),
+        role_label="、".join(dict(AccountProfile.ROLE_CHOICES)[r] for r in member.roles),
+        actor=user.get_username(),
+        can_switch=workspace.kind == Workspace.Kind.DEMO and "admin" in member.roles,
         workspace=workspace.to_payload(),
         shop=shop.to_payload() if show_label else {},
         source=source,
@@ -305,6 +319,8 @@ def login_with_password(request, *, username: str, password: str) -> Identity:
         raise InvalidCredentials("账号或口令不正确。")
     identity = identity_for(user)
     auth_login(request, user)
+    request.session.pop("demo_user_id", None)
+    request.session.pop("workbench_shop", None)
     return identity
 
 
@@ -395,6 +411,25 @@ def resolve_scope(user: User, *, requested_codes: list[str] | None = None) -> Sc
         shop=membership.shop,
         membership=membership,
     )
+
+
+def session_scope(request, requested_codes: list[str]) -> Scope:
+    """每次访问从数据库重验原操作者和当前身份，失效时禁止退回管理员权限。"""
+    target_id = request.session.get("demo_user_id")
+    if target_id is None:
+        return resolve_scope(request.user, requested_codes=requested_codes)
+
+    actor = identity_for(request.user)
+    if not actor.can_switch:
+        raise AccountNotProvisioned("演示身份授权已失效。")
+    target = User.objects.filter(pk=target_id, is_active=True).first()
+    if not target:
+        raise AccountNotProvisioned("演示身份已失效。")
+    scope = resolve_scope(target, requested_codes=requested_codes)
+    if (scope.workspace.kind != Workspace.Kind.DEMO or scope.identity.workspace != actor.workspace
+            or "admin" in scope.membership.roles):
+        raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
+    return replace(scope, identity=replace(scope.identity, actor=actor.username, can_switch=True))
 
 
 def log_scope_denial(request, detail: str) -> None:

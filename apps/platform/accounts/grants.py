@@ -5,7 +5,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.models import Exists, F, OuterRef, Q
 
 from accounts import services
-from accounts.models import AccountProfile, ErpGrant, WarehouseGrant, WorkspaceMembership
+from accounts.models import AccountProfile, DEMO_ROLE, ErpGrant, WarehouseGrant, WorkspaceMembership
 from audit.models import AuthorizationEvent
 from workspaces.models import Shop, Warehouse
 
@@ -63,7 +63,8 @@ def describe(member: WorkspaceMembership, *, manager: bool, allowed: set[str] | 
     data = {
         "username": member.account.user.username, "workspace": member.workspace.code,
         "role": member.role, "roles": member.roles,
-        "role_label": "、".join(AccountProfile.Role(r).label for r in member.roles),
+        "role_label": "、".join(dict(AccountProfile.ROLE_CHOICES)[r] for r in member.roles),
+        "builtin": member.role == DEMO_ROLE,
         "shop": member.shop.code if member.shop.code in codes else next(iter(codes), ""),
         "shop_codes": codes, "enabled": member.account.is_active and member.account.user.is_active,
     }
@@ -127,6 +128,8 @@ def _apply(scope: services.Scope, action: str, username: str, data: dict):
             member.account.save(update_fields=["is_active"])
             member.save(update_fields=["revision"])
             return member, action
+        if member.role == DEMO_ROLE:
+            raise Rejected("account_denied", "内置演示身份不允许重新配置。", 403)
         if not {"roles", "shop_codes", "warehouses"}.intersection(data):
             raise Rejected("invalid_input", "缺少授权变更。")
 
@@ -198,7 +201,7 @@ def mutate(scope: services.Scope, action: str, username: str, data: dict) -> dic
                 reason = {"create": "账号创建", "change": "授权调整", "revoke": "授权撤销",
                           "disable": "账号停用"}[action]
             AuthorizationEvent.objects.create(
-                workspace=scope.workspace, actor=scope.identity.username,
+                workspace=scope.workspace, actor=scope.identity.actor,
                 object_id=username if failure is None or failure.code == "account_exists" else (
                     username if action != "create" and WorkspaceMembership.objects.filter(
                         workspace=scope.workspace, account__user__username=username
