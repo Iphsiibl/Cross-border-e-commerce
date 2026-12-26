@@ -960,7 +960,7 @@ tasks:
       M1 口径定稿（2026-12-26）：手工保存按工作区、店铺、来源、对象与来源记录号去重，订单号不能独自作为去重键（Q-237）；记录状态取「待补／已保存」两值，修订以版本关系单独记录（Q-238）；与 CLI 的逐项比对集限定为 CLI 已输出字段，四类口径按 FR-042 另行验证（Q-250）；O1 输入含已收款 950，净实收 850.00 与 ERP 口径 530.00 为显式输入（Q-254）；规则版本与汇率版本只留痕、不进入比对（Q-253）；复算链路步骤标识清单在本任务固定并写入 FR-091，作为 T-607 的比对基准（Q-259）；版本冲突返回 HTTP 409（Q-248）。
   T-606:
     title: 交付本地备份与恢复
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-562, ACC-563, ACC-564, ACC-565, ACC-566, ACC-567, ACC-568, ACC-569, ACC-570, ACC-571]
     depends_on: [T-605]
     write_scope:
@@ -980,6 +980,12 @@ tasks:
       - deploy/compose
       - tests/platform
     questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-229, Q-239, Q-240, Q-244, Q-248, Q-255, Q-256, Q-257]
+    tests:
+      - tests/platform/test_archive.py
+      - tests/platform/test_maintenance.py
+      - tests/platform/test_restore_gate.py
+      - tests/platform/test_backup_web.py
+      - tests/platform/verify_backup_stack.py
     verify: |-
       python -m pytest -q tests/platform
       python -m pytest -q
