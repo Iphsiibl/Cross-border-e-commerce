@@ -50,34 +50,36 @@ def read_payload(request) -> dict:
     return data
 
 
-def protected(view):
+def protected(view=None, *, include_requested_scope: bool = True):
     """受保护入口装饰器。
 
     先校验服务端会话，再按账号的工作区成员关系解析作用域。作用域解析结果
     挂在 request.platform_scope 上，供视图直接使用。
     """
 
-    @wraps(view)
-    def wrapper(request, *args, **kwargs):
-        if not request.user.is_authenticated:
-            return error_response(
-                "authentication_required", "请先登录后再访问受保护入口。", 401
-            )
-        try:
-            scope = services.resolve_scope(
-                request.user,
-                requested_codes=services.requested_workspace_codes(
-                    request, kwargs.get("workspace_code")
-                ),
-            )
-        except services.WorkspaceScopeDenied as exc:
-            services.log_scope_denial(request, str(exc))
-            return error_response(services.WORKSPACE_SCOPE_DENIED_CODE, str(exc), 403)
-        except services.AccountNotProvisioned as exc:
-            return error_response("account_not_provisioned", str(exc), 403)
-        except WorkspaceNotConfigured as exc:
-            return error_response("workspace_not_configured", exc.message, 403)
-        request.platform_scope = scope
-        return view(request, *args, **kwargs)
+    def decorate(protected_view):
+        @wraps(protected_view)
+        def wrapper(request, *args, **kwargs):
+            if not request.user.is_authenticated:
+                return error_response(
+                    "authentication_required", "请先登录后再访问受保护入口。", 401
+                )
+            try:
+                requested_codes = (
+                    services.requested_workspace_codes(request, kwargs.get("workspace_code"))
+                    if include_requested_scope else []
+                )
+                scope = services.session_scope(request, requested_codes=requested_codes)
+            except services.WorkspaceScopeDenied as exc:
+                services.log_scope_denial(request, str(exc))
+                return error_response(services.WORKSPACE_SCOPE_DENIED_CODE, str(exc), 403)
+            except services.AccountNotProvisioned as exc:
+                return error_response("account_not_provisioned", str(exc), 403)
+            except WorkspaceNotConfigured as exc:
+                return error_response("workspace_not_configured", exc.message, 403)
+            request.platform_scope = scope
+            return protected_view(request, *args, **kwargs)
 
-    return wrapper
+        return wrapper
+
+    return decorate(view) if view is not None else decorate

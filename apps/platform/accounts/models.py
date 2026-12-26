@@ -8,6 +8,11 @@ from django.db import models
 from workspaces.models import Shop, Workspace
 
 
+DEMO_USERNAME = "demo-operator"
+DEMO_ROLE = "demo"
+DEMO_LABEL = "演示测试身份"
+
+
 class AccountProfile(models.Model):
     """账号在本机平台中的身份：状态、角色、工作区与默认店铺绑定。"""
 
@@ -17,13 +22,16 @@ class AccountProfile(models.Model):
         FINANCE = "finance", "财务"
         VIEWER = "viewer", "查看者"
 
+    # 内置身份独立于可配置角色，普通创建、改权不能赋予。
+    ROLE_CHOICES = [*Role.choices, (DEMO_ROLE, DEMO_LABEL)]
+
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
         on_delete=models.CASCADE,
         related_name="platform_profile",
         verbose_name="登录账号",
     )
-    role = models.CharField(max_length=16, choices=Role.choices, verbose_name="角色")
+    role = models.CharField(max_length=16, choices=ROLE_CHOICES, verbose_name="角色")
     # 会话绑定的当前工作区；账号可同时属于多个工作区，见 WorkspaceMembership。
     workspace = models.ForeignKey(
         Workspace, on_delete=models.PROTECT, related_name="accounts", verbose_name="工作区"
@@ -41,7 +49,7 @@ class AccountProfile(models.Model):
 
     @property
     def role_label(self) -> str:
-        return dict(self.Role.choices).get(self.role, self.role)
+        return dict(self.ROLE_CHOICES).get(self.role, self.role)
 
 
 class WorkspaceMembership(models.Model):
@@ -57,7 +65,7 @@ class WorkspaceMembership(models.Model):
     workspace = models.ForeignKey(
         Workspace, on_delete=models.CASCADE, related_name="memberships", verbose_name="工作区"
     )
-    role = models.CharField(max_length=16, choices=AccountProfile.Role.choices, verbose_name="工作区内角色")
+    role = models.CharField(max_length=16, choices=AccountProfile.ROLE_CHOICES, verbose_name="工作区内角色")
     shop = models.ForeignKey(
         Shop, on_delete=models.PROTECT, related_name="memberships", verbose_name="绑定店铺"
     )
@@ -86,7 +94,7 @@ class WorkspaceMembership(models.Model):
 
     @property
     def role_label(self) -> str:
-        return dict(AccountProfile.Role.choices).get(self.role, self.role)
+        return dict(AccountProfile.ROLE_CHOICES).get(self.role, self.role)
 
 
 class SetupState(models.Model):
@@ -126,3 +134,20 @@ class ErpGrant(models.Model):
         constraints = [models.UniqueConstraint(
             fields=["membership", "shop", "warehouse"], name="unique_erp_warehouse_grant"
         )]
+
+
+class IdentitySwitchEvent(models.Model):
+    """记录原登录操作者与切换前的角色，不存口令、会话键、自由文本。"""
+    workspace = models.ForeignKey(Workspace, on_delete=models.PROTECT)
+    actor = models.CharField(max_length=150)
+    previous_username = models.CharField(max_length=150)
+    previous_role = models.CharField(max_length=16)
+    time = models.DateTimeField(auto_now_add=True)
+    object_id = models.CharField(max_length=150)
+    action = models.CharField(max_length=32, default="switch_identity")
+    version = models.CharField(max_length=12, default="不适用")
+    success = models.BooleanField()
+    reason = models.CharField(max_length=64)
+
+    class Meta:
+        ordering = ["id"]
