@@ -1,6 +1,24 @@
 # 仅当直接上游全部 DONE 且关联问题已确认时启动。verify 首行为仓库根目录命令，次行为完成标准。
 # 每个任务逐项覆盖 accepts，评审时登记实际测试文件，通过验收后填写 evidence。
 tasks:
+  T-701:
+    title: 准备合成账期 A、字段模板与离线静态文件接口
+    status: IN_PROGRESS
+    accepts: [ACC-580, ACC-581, ACC-582]
+    depends_on: []
+    write_scope:
+      - apps/platform/imports/files.py
+      - apps/platform/imports/samples.py
+      - apps/platform/imports/__init__.py
+      - apps/platform/imports/README.md
+      - apps/platform/requirements.txt
+      - apps/platform/requirements-dev.lock.txt
+      - apps/platform/requirements.lock.txt
+      - tests/data/test_files.py
+    questions: [Q-254]
+    verify: |-
+      python -m pytest -q tests/data/test_files.py
+      逐对象对照 V1.2 合成账期 A，三种格式往返一致，核对金额精度、来源行号、缺项、指定工作表与损坏文件拒绝。仅验证样例与接口，不接入数据库。
   T-101:
     title: 实现分币与展示舍入
     status: DONE
