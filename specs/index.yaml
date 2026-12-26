@@ -61,13 +61,15 @@ tasks:
       在隔离演示环境手录 O1 后导入样例 A，核对来源、并发重传、更正版本、回滚、预览失效与撤权。保留初版及更正版本用于财务快照。
   T-706:
     title: 核对 S-002 只读订单客户端契约与拒绝访问行为
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-600]
     depends_on: [T-603]
     write_scope:
       - apps/platform/erp_client.py
       - tests/supply/erp/test_readonly_client.py
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/supply/erp/test_readonly_client.py
     verify: |-
       python -m pytest -q tests/supply/erp
       受控替身复核连接目标、认证字段、分页、证书、拒绝、重定向、脱敏和无换号重试。此任务不取外部业务数据。
