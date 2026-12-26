@@ -6,7 +6,7 @@ const props = defineProps({ result: { type: Object, required: true } })
 const conversion = computed(() => props.result.cost_conversion)
 const tables = computed(() => deductionTables(props.result))
 const reasons = computed(() => [...new Set([
-  ...props.result.stop_reasons, ...props.result.missing, ...props.result.required_items,
+  ...props.result.stop_reasons || [], ...props.result.missing, ...props.result.required_items || [],
 ])])
 
 function amount(value, currency) {
@@ -16,11 +16,11 @@ function amount(value, currency) {
 
 <template>
   <section class="result" aria-label="复算结果">
-    <p class="muted">规则 {{ result.rule_version }} · {{ result.confidence }} · 仅供复核</p>
+    <p v-if="result.rule_version" class="muted">规则 {{ result.rule_version }} · {{ result.confidence }} · 仅供复核</p>
     <el-alert v-if="reasons.length" :title="reasons.join('、')" type="warning" :closable="false" show-icon />
     <dl class="figures">
-      <div><dt>净销售</dt><dd>{{ amount(result.net_sales, 'USD') }}</dd></div>
-      <div><dt>贡献利润</dt><dd>{{ amount(result.contribution_profit, 'USD') }}</dd></div>
+      <div><dt>净销售</dt><dd>{{ amount(result.net_sales, result.currency || 'USD') }}</dd></div>
+      <div><dt>贡献利润</dt><dd>{{ amount(result.contribution_profit, result.currency || 'USD') }}</dd></div>
       <div><dt>贡献率</dt><dd>{{ result.contribution_rate ?? '不可用' }}</dd></div>
     </dl>
     <p v-if="conversion">
@@ -37,7 +37,7 @@ function amount(value, currency) {
       <div>
         {{ scope.formula }}
         <div class="muted">{{ scope.definition }}</div>
-        <div v-if="scope.evidence_sources.length" class="muted">依据 · {{ scope.evidence_sources.join('、') }}</div>
+        <div v-if="scope.evidence_sources?.length" class="muted">依据 · {{ scope.evidence_sources.join('、') }}</div>
         <div v-if="scope.reasons.length" class="explanation">{{ scope.reasons.join('、') }}</div>
       </div>
     </div>

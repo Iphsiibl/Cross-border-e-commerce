@@ -14,6 +14,7 @@ const AccountManager = defineAsyncComponent(() => import('./AccountManager.vue')
 const OrderEntry = defineAsyncComponent(() => import('./OrderEntry.vue'))
 const ImportView = defineAsyncComponent(() => import('./ImportView.vue'))
 const QualityView = defineAsyncComponent(() => import('./QualityView.vue'))
+const PeriodView = defineAsyncComponent(() => import('./PeriodView.vue'))
 const SyncView = defineAsyncComponent(() => import('./SyncView.vue'))
 const state = reactive(openSession(props.identity))
 const identity = computed(() => state.identity)
@@ -162,6 +163,8 @@ onMounted(() => load())
     <div v-else-if="!state.board" role="status" class="surface muted">正在读取工作台…</div>
     <SyncView v-else-if="state.manual?.mode === 'sync' && canSync(identity)"
       :key="state.sequence" :identity="identity" :center="state.manual.id === 'center'" @close="refresh" />
+    <PeriodView v-else-if="state.manual?.mode === 'period' && access(identity) && state.board.shop"
+      :key="state.sequence" :shop="state.board.shop" :identity="identity" @close="refresh" />
     <QualityView v-else-if="state.manual?.mode === 'quality' && access(identity) && state.board.shop"
       :key="state.sequence" :shop="state.board.shop" :identity="identity" :initial-period="state.manual.id" @close="refresh" />
     <ImportView v-else-if="state.manual?.mode === 'imports' && access(identity) && state.board.shop"
@@ -172,7 +175,8 @@ onMounted(() => load())
     <template v-else>
       <div class="panel-header">
         <h2>订单利润</h2>
-        <div>
+        <div class="work-links">
+          <el-button v-if="access(identity)" :disabled="!state.board.shop" @click="showRecords('period')">账期工作台</el-button>
           <el-button v-if="access(identity)" :disabled="!state.board.shop" type="primary"
             @click="showRecords('imports')">{{ access(identity) === 'write' ? '数据导入' : '导入历史' }}</el-button>
           <el-button v-if="access(identity)" :disabled="!state.board.shop" @click="showRecords('quality')">质量中心</el-button>
@@ -239,6 +243,8 @@ onMounted(() => load())
 </template>
 
 <style scoped>
+.work-links { display: flex; flex-wrap: wrap; gap: 8px; }
+.work-links .el-button { margin: 0; }
 .record-line { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--rule); }
 .record-line .board-row { border: 0; min-width: 0; }
 .board-grid a { flex: none; color: var(--el-color-primary); font-size: 14px; text-underline-offset: 4px; }
