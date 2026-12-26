@@ -121,7 +121,7 @@ tasks:
       独立进程回放重复页、并发领取、延迟退款、字段变化、限流、中断恢复和撤权。区分替身、授权抽样和完整账期证据。
   T-705:
     title: 质量检查、来源配置与冲突复核
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-593]
     depends_on: [T-704]
     write_scope:
@@ -135,6 +135,12 @@ tasks:
       - tests/platform
       - tests/data
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/data/test_quality_checks.py
+      - tests/platform/test_quality_flow.py
+      - tests/platform/test_quality_core.py
+      - tests/platform/test_quality_web.py
+      - tests/platform/verify_quality_stack.py
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
