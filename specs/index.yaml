@@ -1,6 +1,64 @@
 # 仅当直接上游全部 DONE 且关联问题已确认时启动。verify 首行为仓库根目录命令，次行为完成标准。
 # 每个任务逐项覆盖 accepts，评审时登记实际测试文件，通过验收后填写 evidence。
 tasks:
+  T-911:
+    title: 供应链补货、受控采购及分批到货
+    status: TODO
+    accepts: [ACC-601, ACC-602, ACC-603]
+    depends_on: [T-803, T-305, T-308, T-309, T-310]
+    write_scope:
+      - apps/platform/domains
+      - apps/platform/sourcing
+      - apps/platform/config
+      - apps/platform/backup
+      - apps/platform/web
+      - apps/platform/README.md
+      - deploy/compose
+      - tests/platform
+    questions: [Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q
+      npm --prefix apps/platform/web run build
+      按 V1.4-supply 验收演练逐条核对，独立演示数据库复验授权、并发、历史、备份及恢复，真实联调另列。
+  T-921:
+    title: 选品来源、九阶段评审与广告实验
+    status: TODO
+    accepts: [ACC-604, ACC-605, ACC-606, ACC-607]
+    depends_on: [T-911, T-210, T-402]
+    write_scope:
+      - apps/platform/domains
+      - apps/platform/market
+      - apps/platform/campaigns
+      - apps/platform/config
+      - apps/platform/backup
+      - apps/platform/web
+      - apps/platform/README.md
+      - deploy/compose
+      - tests/platform
+    questions: [Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q
+      npm --prefix apps/platform/web run build
+      按 V1.5-operations 验收演练逐条核对，独立演示数据库复验授权、并发、历史、备份及恢复，真实联调另列。
+  T-931:
+    title: 模拟客服自动答复、退货与安全升级
+    status: TODO
+    accepts: [ACC-608, ACC-609, ACC-610, ACC-611]
+    depends_on: [T-921, T-505, T-503, T-501]
+    write_scope:
+      - apps/platform/domains
+      - apps/platform/care
+      - apps/platform/config
+      - apps/platform/backup
+      - apps/platform/web
+      - apps/platform/README.md
+      - deploy/compose
+      - tests/platform
+    questions: [Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q
+      npm --prefix apps/platform/web run build
+      按 V1.6-service 验收演练逐条核对，独立演示数据库复验授权、并发、历史、备份及恢复，真实联调另列。
   T-701:
     title: 准备合成账期 A、字段模板与离线静态文件接口
     status: DONE
