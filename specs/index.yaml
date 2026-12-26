@@ -929,7 +929,7 @@ tasks:
       完成标准：服务重启前仍活动的所有会话标识在重启后访问受保护入口均被拒绝，客户端须重新登录；原账号使用原口令重新登录成功；重启前已退出的会话仍被拒绝。保留 T-601 原有验收证据并为本次新增规则单独记录结果。全仓回归通过。
   T-605:
     title: 交付单笔利润桥手录、保存、修订、审计与重启后查询
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-552, ACC-553, ACC-554, ACC-555, ACC-556, ACC-557, ACC-558, ACC-559, ACC-560, ACC-561]
     depends_on: [T-603, T-604, T-608]
     write_scope:
@@ -944,6 +944,12 @@ tasks:
       - apps/platform/workbench
       - tests/platform
     questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-237, Q-238, Q-247, Q-248, Q-249, Q-250, Q-253, Q-254, Q-259]
+    tests:
+      - tests/platform/test_records.py
+      - tests/platform/test_record_web.py
+      - tests/platform/test_calculation.py
+      - tests/platform/test_platform_compose_contract.py
+      - tests/platform/verify_record_stack.py
     verify: |-
       python -m pytest -q tests/platform
       python -m pytest -q
@@ -955,6 +961,9 @@ tasks:
     accepts: [ACC-562, ACC-563, ACC-564, ACC-565, ACC-566, ACC-567, ACC-568, ACC-569, ACC-570, ACC-571]
     depends_on: [T-605]
     write_scope:
+      - docs/architecture/decisions/0008-local-backup.md
+      - apps/platform/README.md
+      - apps/platform/entrypoint.py
       - apps/platform/audit
       - apps/platform/backup
       - apps/platform/config
@@ -966,7 +975,7 @@ tasks:
       - apps/platform/requirements-dev.lock.txt
       - deploy/compose
       - tests/platform
-    questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-229, Q-239, Q-240]
+    questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-229, Q-239, Q-240, Q-244, Q-248, Q-255, Q-256, Q-257]
     verify: |-
       python -m pytest -q tests/platform
       python -m pytest -q
@@ -975,8 +984,10 @@ tasks:
     title: 交付统一运维入口与追踪
     status: TODO
     accepts: [ACC-572, ACC-573, ACC-574, ACC-575, ACC-576, ACC-577, ACC-578, ACC-579]
-    depends_on: [T-605]
+    depends_on: [T-605, T-606]
     write_scope:
+      - apps/platform/README.md
+      - apps/platform/records/services.py
       - apps/platform/audit
       - apps/platform/config
       - apps/platform/observability
@@ -987,7 +998,7 @@ tasks:
       - apps/platform/requirements-dev.lock.txt
       - deploy/compose
       - tests/platform
-    questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-241]
+    questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-241, Q-244, Q-258, Q-259]
     verify: |-
       python -m pytest -q tests/platform
       python -m pytest -q
