@@ -81,6 +81,7 @@ tasks:
     accepts: [ACC-590, ACC-591, ACC-592]
     depends_on: [T-703, T-706]
     write_scope:
+      - docs/architecture/decisions/0009-task-execution.md
       - apps/platform/syncjobs
       - apps/platform/erp_client.py
       - apps/platform/imports
@@ -105,6 +106,7 @@ tasks:
     write_scope:
       - apps/platform/imports
       - apps/platform/syncjobs
+      - deploy/compose/Dockerfile
       - apps/platform/backup
       - apps/platform/config
       - apps/platform/web
