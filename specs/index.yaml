@@ -46,6 +46,7 @@ tasks:
     depends_on: [T-702, T-606, T-607]
     write_scope:
       - apps/platform/imports
+      - apps/platform/backup
       - apps/platform/config
       - apps/platform/records
       - apps/platform/web
@@ -58,6 +59,46 @@ tasks:
       python -m pytest -q tests/data tests/platform
       npm --prefix apps/platform/web run build
       在隔离演示环境手录 O1 后导入样例 A，核对来源、并发重传、更正版本、回滚、预览失效与撤权。保留初版及更正版本用于财务快照。
+  T-704:
+    title: 只读同步、独立任务执行、进度和断点恢复
+    status: TODO
+    accepts: [ACC-590, ACC-591, ACC-592]
+    depends_on: [T-703]
+    write_scope:
+      - apps/platform/syncjobs
+      - apps/platform/imports
+      - apps/platform/backup
+      - apps/platform/workbench
+      - apps/platform/config
+      - apps/platform/web
+      - apps/platform/README.md
+      - deploy/compose
+      - tests/platform
+      - tests/data
+    questions: [Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q tests/data tests/platform
+      npm --prefix apps/platform/web run build
+      独立进程回放重复页、并发领取、延迟退款、字段变化、限流、中断恢复和撤权。区分替身、授权抽样和完整账期证据。
+  T-705:
+    title: 质量检查、来源配置与冲突复核
+    status: TODO
+    accepts: [ACC-593]
+    depends_on: [T-704]
+    write_scope:
+      - apps/platform/imports
+      - apps/platform/syncjobs
+      - apps/platform/backup
+      - apps/platform/config
+      - apps/platform/web
+      - apps/platform/README.md
+      - tests/platform
+      - tests/data
+    questions: [Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q
+      npm --prefix apps/platform/web run build
+      核验三类扫描入口、来源版本、成本冲突隔离与人工取证、更正后历史可读。完成 V1.2 离线回归。
   T-101:
     title: 实现分币与展示舍入
     status: DONE
