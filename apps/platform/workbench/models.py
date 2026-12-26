@@ -12,6 +12,7 @@ class Notification(models.Model):
         COMPLETED = "completed", "复算缺项已补齐"
         BACKUP_FAILED = "backup_failed", "本机备份失败"
         TRACE_DEGRADED = "trace_degraded", "追踪服务已降级"
+        SYNC_COMPLETED = "sync_completed", "订单同步已完成"
 
     member = models.ForeignKey(WorkspaceMembership, on_delete=models.CASCADE)
     shop = models.ForeignKey(Shop, null=True, on_delete=models.CASCADE)

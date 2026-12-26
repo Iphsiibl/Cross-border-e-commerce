@@ -27,6 +27,7 @@ from accounts.models import (
 from audit.models import AuthorizationEvent
 from imports.models import Batch, Entry, ImportEvent
 from records.models import Record, RecordEvent
+from syncjobs.models import Job, JobEvent, SyncOrder
 from workbench.models import Notification, ScopeEvent
 from workspaces.models import Shop, Warehouse, Workspace
 
@@ -55,8 +56,14 @@ _TABLES = {
     Batch: "id shop_id source kind period version file_id template_version site timezone observed_at actor time count",
     Entry: "id batch_id line record_id raw values status reason previous_id manual_id linked_id",
     ImportEvent: "id batch_id member_id actor action version time success reason",
+    Job: ("id member_id shop_id warehouse_id source scenario start end state revision version processed "
+          "total checkpoint attempts reason trace_id scheduled_at available_at lease_until lease_id "
+          "token_hash created_at updated_at"),
+    SyncOrder: "id job_id order_key category day",
+    JobEvent: "id job_id actor action state checkpoint reason time",
 }
 _IMPORTS = {model._meta.db_table for model in (Batch, Entry, ImportEvent)}
+_JOBS = {model._meta.db_table for model in (Job, SyncOrder, JobEvent)}
 _USERS = "auth_user"
 _MAINTENANCE = "maintenance_maintenanceevent"
 _COLUMNS = {model._meta.db_table: fields.split() for model, fields in _TABLES.items()}
@@ -74,9 +81,28 @@ def _v11() -> dict[str, str]:
     }
 
 
+def _imports_version() -> dict[str, str]:
+    return {"app": "V1.2/T-703", "database": _v11()["database"] + ".imports-1", "spec": "FR-095/1"}
+
+
 def versions() -> dict[str, str]:
     """逻辑版本使用数据库厂商和业务迁移基线，可在无原库的校验进程内复核。"""
-    return {"app": "V1.2/T-703", "database": _v11()["database"] + ".imports-1", "spec": "FR-095/1"}
+    return {"app": "V1.2/T-704", "database": _imports_version()["database"] + ".syncjobs-1", "spec": "FR-096/1"}
+
+
+# 只允许从完整的既有版本升级。检查旧文件时无需访问原库或迁移记录。
+_EXTENSIONS = [
+    ("imports", _IMPORTS, _v11),
+    ("syncjobs", _JOBS, _imports_version),
+]
+
+
+def _layouts():
+    missing = set()
+    yield versions(), set(_COLUMNS)
+    for _, tables, previous in reversed(_EXTENSIONS):
+        missing.update(tables)
+        yield previous(), set(_COLUMNS) - missing
 
 
 def _signer():
@@ -110,12 +136,13 @@ def _schema(*, upgrading: bool = False) -> dict:
     if _MAINTENANCE not in models:
         expected.remove(_MAINTENANCE)
     tables = set(connection.introspection.table_names())
-    # 仅首次安装导入模块前允许整组表尚不存在。部分缺表或迁移后丢表均须拒绝。
-    if (upgrading and _IMPORTS.isdisjoint(tables)
-            and not MigrationRecorder.Migration.objects.filter(app="imports").exists()):
-        expected.difference_update(_IMPORTS)
-        for table in _IMPORTS:
-            models.pop(table, None)
+    if upgrading:
+        for app, group, _ in reversed(_EXTENSIONS):
+            if not group.isdisjoint(tables) or MigrationRecorder.Migration.objects.filter(app=app).exists():
+                break
+            expected.difference_update(group)
+            for table in group:
+                models.pop(table, None)
     if upgrading and _MAINTENANCE not in tables:
         expected.discard(_MAINTENANCE)
         models.pop(_MAINTENANCE, None)
@@ -196,7 +223,7 @@ def create(trigger: str) -> dict:
             raise BackupError("不支持的备份触发方式。")
         bid = uuid4().hex
         tables = _snapshot(trigger)
-        version = _v11() if _IMPORTS.isdisjoint(tables) else versions()
+        version = next(v for v, names in _layouts() if names == set(tables))
         manifest = {"id": bid, "trigger": trigger, "versions": version, "tables": _manifest(tables)}
         raw = _encode({"manifest": manifest, "signature": signer.sign(_digest(manifest)), "tables": tables})
         _publish(folder, bid, raw)
@@ -234,10 +261,9 @@ def _verified(bid: str) -> tuple[dict, dict]:
                 or _signer().unsign(package["signature"]) != _digest(manifest)
                 or manifest["id"] != bid or manifest["trigger"] not in _TRIGGERS):
             raise BackupError("备份标识、签名或文件内容校验失败。")
-        legacy = manifest["versions"] == _v11()
-        if not legacy and manifest["versions"] != versions():
+        expected = next((names for v, names in _layouts() if v == manifest["versions"]), None)
+        if expected is None:
             raise BackupError("备份版本不匹配，请使用相匹配的应用和数据库。")
-        expected = set(_COLUMNS) - _IMPORTS if legacy else set(_COLUMNS)
         if set(tables) != expected or _manifest(tables) != manifest["tables"]:
             raise BackupError("备份缺少业务表或内容摘要不匹配。")
         for name, rows in tables.items():
@@ -248,14 +274,14 @@ def _verified(bid: str) -> tuple[dict, dict]:
             return sum(len(tables[m._meta.db_table]) for m in models)
 
         checks = [{"name": label, "ok": True} for label in ("本机签名", "版本清单", *sorted(tables))]
-        if legacy:
-            # 旧备份没有批次，按当时的空导入范围回切。恢复前副本仍能找回新批次。
-            tables.update({name: [] for name in _IMPORTS})
+        # 旧版本尚未安装的表使用空集回切，恢复前副本仍能找回新增记录。
+        tables.update({name: [] for name in set(_COLUMNS) - expected})
         counts = {
             "records": count(Record),
             "imports": count(Entry),
+            "jobs": count(Job),
             "grants": count(WorkspaceMembership, WorkspaceMembership.shops.through, ErpGrant, WarehouseGrant),
-            "events": count(AuthorizationEvent, IdentitySwitchEvent, ScopeEvent, RecordEvent, ImportEvent)
+            "events": count(AuthorizationEvent, IdentitySwitchEvent, ScopeEvent, RecordEvent, ImportEvent, JobEvent)
                       + len(tables[_MAINTENANCE]),
         }
         return {"id": bid, "valid": True, "versions": manifest["versions"], "counts": counts,

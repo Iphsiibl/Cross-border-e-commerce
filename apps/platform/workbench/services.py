@@ -18,6 +18,7 @@ RECENT_LIMIT = 10
 OPERATIONS = {
     Notification.Kind.BACKUP_FAILED: "#backup",
     Notification.Kind.TRACE_DEGRADED: "#operations",
+    Notification.Kind.SYNC_COMPLETED: "#sync",
 }
 REASONS = {
     "invalid_input": "输入不合法",

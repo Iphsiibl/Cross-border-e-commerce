@@ -35,7 +35,7 @@ services:
     restart: unless-stopped
 
   app:
-    build:
+    build: &platform-build
       context: ../..
       dockerfile: deploy/compose/Dockerfile
     environment:
@@ -75,7 +75,34 @@ services:
     networks:
       - platform
       - monitoring
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
     restart: unless-stopped
+
+  worker:
+    build: *platform-build
+    command: ["python", "manage.py", "sync_worker"]
+    stop_grace_period: 30s
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      PLATFORM_DB_ENGINE: postgresql
+      PLATFORM_DB_HOST: db
+      PLATFORM_DB_PORT: "5432"
+      PLATFORM_DB_NAME: ${PLATFORM_DB_NAME:-platform}
+      PLATFORM_DB_USER: ${PLATFORM_DB_USER:-platform}
+      PLATFORM_DB_PASSWORD: ${PLATFORM_DB_PASSWORD:?请在 deploy/compose/.env 设置 PLATFORM_DB_PASSWORD}
+      PLATFORM_SECRET_KEY: ${PLATFORM_SECRET_KEY:?请在 deploy/compose/.env 设置 PLATFORM_SECRET_KEY}
+      PLATFORM_DEBUG: "0"
+      PLATFORM_MODEL_ENABLED: "0"
+      PLATFORM_THIRD_PARTY_LOGIN_ENABLED: "0"
+    networks: [platform]
+    restart: "on-failure:3"
 
   collector:
     image: otel/opentelemetry-collector:0.145.0
