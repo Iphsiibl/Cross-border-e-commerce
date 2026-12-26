@@ -38,6 +38,11 @@ function query(params) {
 }
 
 export const api = {
+  duties: () => request('/api/duties'),
+  assign: body => request('/api/duties', { method: 'POST', body }),
+  domainOptions: shop => request('/api/domain-options?' + query({ shop })),
+  book: (domain, shop) => request('/api/domains/' + encodeURIComponent(domain) + '?' + query({ shop })),
+  act: (domain, body) => request('/api/domains/' + encodeURIComponent(domain), { method: 'POST', body }),
   setupStatus: () => request('/api/setup/status'),
   setup: (payload) => request('/api/setup', { method: 'POST', body: payload }),
   login: (payload) => request('/api/auth/login', { method: 'POST', body: payload }),

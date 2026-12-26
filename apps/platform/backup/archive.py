@@ -29,6 +29,8 @@ from imports.models import Batch, Entry, ImportEvent
 from imports.quality.models import Conflict, Scan, SourceRule
 from periods.models import Snapshot
 from periods.review.models import ReviewEvent
+from domains.models import Assignment, Operation
+from sourcing.models import SupplyBook
 from records.models import Record, RecordEvent
 from syncjobs.models import Job, JobEvent, SyncOrder
 from workbench.models import Notification, ScopeEvent
@@ -71,12 +73,16 @@ _TABLES = {
     Snapshot: ("id shop_id member_id actor period version cutoff site timezone currency rule_version time "
                "rows issues profit settlement"),
     ReviewEvent: "id snapshot_id revision member_id actor time action ref target_id reason rule amount analysis",
+    Assignment: "id member_id member_revision shop_id revision actor time roles warehouses reason",
+    Operation: "id domain shop_id revision member_id actor username time action key digest",
+    SupplyBook: "id shop_id revision state",
 }
 _IMPORTS = {model._meta.db_table for model in (Batch, Entry, ImportEvent)}
 _JOBS = {model._meta.db_table for model in (Job, SyncOrder, JobEvent)}
 _QUALITY = {model._meta.db_table for model in (SourceRule, Conflict, Scan)}
 _PERIODS = {Snapshot._meta.db_table}
 _REVIEW = {ReviewEvent._meta.db_table}
+_SUPPLY = {model._meta.db_table for model in (Assignment, Operation, SupplyBook)}
 _USERS = "auth_user"
 _MAINTENANCE = "maintenance_maintenanceevent"
 _COLUMNS = {model._meta.db_table: fields.split() for model, fields in _TABLES.items()}
@@ -111,8 +117,12 @@ def _period_version() -> dict[str, str]:
     return {"app": "V1.3/T-801", "database": _quality_version()["database"] + ".periods-1", "spec": "FR-097/1"}
 
 
-def versions() -> dict[str, str]:
+def _review_version() -> dict[str, str]:
     return {"app": "V1.3/T-802", "database": _period_version()["database"] + ".review-1", "spec": "FR-097/1"}
+
+
+def versions() -> dict[str, str]:
+    return {"app": "V1.4/T-911", "database": _review_version()["database"] + ".domains-1.sourcing-1", "spec": "FR-098/1"}
 
 
 # 只允许从完整的既有版本升级。检查旧文件时无需访问原库或迁移记录。
@@ -122,6 +132,7 @@ _EXTENSIONS = [
     ("quality", _QUALITY, _jobs_version),
     ("periods", _PERIODS, _quality_version),
     ("review", _REVIEW, _period_version),
+    ("domains", _SUPPLY, _review_version),
 ]
 
 
@@ -312,7 +323,7 @@ def _verified(bid: str) -> tuple[dict, dict]:
             "snapshots": count(Snapshot),
             "grants": count(WorkspaceMembership, WorkspaceMembership.shops.through, ErpGrant, WarehouseGrant),
             "events": count(AuthorizationEvent, IdentitySwitchEvent, ScopeEvent, RecordEvent, ImportEvent, JobEvent)
-                      + count(ReviewEvent) + len(tables[_MAINTENANCE]),
+                      + count(ReviewEvent, Assignment, Operation) + len(tables[_MAINTENANCE]),
         }
         return {"id": bid, "valid": True, "versions": manifest["versions"], "counts": counts,
                 "checks": checks, "digest": sha256(raw).hexdigest()}, tables

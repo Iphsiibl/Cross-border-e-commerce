@@ -16,6 +16,9 @@ const ImportView = defineAsyncComponent(() => import('./ImportView.vue'))
 const QualityView = defineAsyncComponent(() => import('./QualityView.vue'))
 const PeriodView = defineAsyncComponent(() => import('./PeriodView.vue'))
 const SyncView = defineAsyncComponent(() => import('./SyncView.vue'))
+const DutyView = defineAsyncComponent(() => import('./DutyView.vue'))
+const DomainLinks = defineAsyncComponent(() => import('./DomainLinks.vue'))
+const DomainView = defineAsyncComponent(() => import('./DomainView.vue'))
 const state = reactive(openSession(props.identity))
 const identity = computed(() => state.identity)
 const manager = computed(() => identity.value.actions.includes('manage'))
@@ -116,6 +119,7 @@ onMounted(() => load())
       <div>
         <el-button v-if="canSync(identity)" :disabled="state.pending || busy"
           @click="showRecords('sync')">同步任务</el-button>
+        <el-button v-if="manager" :disabled="state.pending || busy" @click="showRecords('duties')">业务授权</el-button>
         <el-button v-if="canOperate(identity)" tag="a" href="/operations"
           :disabled="state.pending || busy">运维首页</el-button>
         <el-button v-if="canMaintain(identity)" tag="a" href="/maintenance"
@@ -161,6 +165,9 @@ onMounted(() => load())
 
     <el-alert v-if="state.error" type="error" :title="state.error" :closable="false" show-icon />
     <div v-else-if="!state.board" role="status" class="surface muted">正在读取工作台…</div>
+    <DutyView v-else-if="state.manual?.mode === 'duties' && manager" :key="state.sequence" @close="refresh" />
+    <DomainView v-else-if="state.manual?.mode === 'domain' && state.board.shop"
+      :key="state.sequence" :domain="state.manual.id" :shop="state.board.shop" @close="refresh" />
     <SyncView v-else-if="state.manual?.mode === 'sync' && canSync(identity)"
       :key="state.sequence" :identity="identity" :center="state.manual.id === 'center'" @close="refresh" />
     <PeriodView v-else-if="state.manual?.mode === 'period' && access(identity) && state.board.shop"
@@ -176,6 +183,8 @@ onMounted(() => load())
       <div class="panel-header">
         <h2>订单利润</h2>
         <div class="work-links">
+          <DomainLinks v-if="state.board.shop" :key="state.sequence" :shop="state.board.shop"
+            @open="showRecords('domain', $event)" />
           <el-button v-if="access(identity)" :disabled="!state.board.shop" @click="showRecords('period')">账期工作台</el-button>
           <el-button v-if="access(identity)" :disabled="!state.board.shop" type="primary"
             @click="showRecords('imports')">{{ access(identity) === 'write' ? '数据导入' : '导入历史' }}</el-button>

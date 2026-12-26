@@ -2,6 +2,8 @@
 **
 !apps/platform/**
 !src/finance/**
+!src/access/**
+!src/supply/**
 **/.env
 **/.env.*
 **/__pycache__

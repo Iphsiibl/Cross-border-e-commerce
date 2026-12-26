@@ -82,7 +82,8 @@ def _terms(plan, qty, ctx):
         raise ValueError("计划未复核、报价与计划不符或已过期，不能采购。")
     base = _number(plan.get("qty"))
     qty = _number(qty)
-    if any(q < _number(quote.get("moq")) or q % _number(quote.get("carton")) for q in (base, qty)):
+    moq = quote.get("moq")
+    if type(moq) is not int or moq < 0 or any(q < moq or q % _number(quote.get("carton")) for q in (base, qty)):
         raise ValueError("数量不满足起订量或整箱约束。")
     price = to_decimal(_text(plan.get("unit_cost")))
     if price < 0 or price != to_decimal(_text(quote.get("price"))):

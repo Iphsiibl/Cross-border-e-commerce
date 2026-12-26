@@ -44,7 +44,7 @@ def test_review_and_export_permissions_and_backup(folder, writer):
     assert writer.get(export, dict(**SHOP, fmt="csv", sheet="summary")).content.startswith(b"\xef\xbb\xbf")
     snapshot = archive.create("manual")
     info = archive.inspect(snapshot["id"])
-    assert info["versions"]["app"] == "V1.3/T-802"
+    assert info["versions"] == archive.versions()
     with transaction.atomic():
         archive.restore(snapshot["id"], info["digest"])
     from periods.review.models import ReviewEvent
@@ -52,12 +52,12 @@ def test_review_and_export_permissions_and_backup(folder, writer):
 
 
 def test_previous_period_tables_accepted_only_before_migration(folder, monkeypatch):
-    names = [t for t in connection.introspection.table_names() if not t.startswith("review_")]
+    names = [t for t in connection.introspection.table_names() if not t.startswith(("review_", "domains_", "sourcing_"))]
     with monkeypatch.context() as patch, transaction.atomic():
         patch.setattr(connection.introspection, "table_names", lambda *a, **kw: names)
         with pytest.raises(archive.BackupError):
             archive.create("before_upgrade")
-        MigrationRecorder.Migration.objects.filter(app="review").delete()
+        MigrationRecorder.Migration.objects.filter(app__in=["review", "domains", "sourcing"]).delete()
         saved = archive.create("before_upgrade")
         transaction.set_rollback(True)
     assert archive.inspect(saved["id"])["versions"]["app"] == "V1.3/T-801"

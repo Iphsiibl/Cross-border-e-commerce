@@ -60,6 +60,8 @@ INSTALLED_APPS = [
     "syncjobs",
     "periods",
     "periods.review",
+    "domains",
+    "sourcing",
     "maintenance",
     "workspaces",
 ]
