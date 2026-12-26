@@ -143,6 +143,25 @@ def test_cost_first_and_equal_amount_then_correction(writer):
     assert read(writer)["cases"][0]["state"] == "pending"
 
 
+def test_moving_linked_order_or_fee_rechecks_manual_cost(writer):
+    assert write(writer).status_code == 201
+    data = source("orders", "json")
+    report = post(writer, ROOT + "/preview", **data).json()
+    assert post(writer, ROOT + "/confirm", **data, token=report["token"], links=[1]).status_code == 201
+
+    def move(body):
+        rows = json.loads(b64decode(body["content"]))
+        rows[0]["line_no"] = "002"
+        return dict(body, content=b64encode(json.dumps(rows).encode()).decode())
+
+    fee = cost("合成 ERP 文件", "1450")
+    seed(writer, move(fee))
+    for candidate in (move(data), fee):
+        report = post(writer, ROOT + "/preview", **candidate).json()
+        assert report["blocked"] and "手录成本" in report["rows"][0]["reason"]
+        assert post(writer, ROOT + "/confirm", **candidate, token=report["token"], reason="更正行号").status_code == 400
+
+
 @pytest.mark.django_db(transaction=True)
 def test_scheduled_scan_and_v12_backup(writer, settings):
     seed(writer, cost("手工台账", "1400"))

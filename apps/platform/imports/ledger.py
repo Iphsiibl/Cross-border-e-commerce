@@ -163,6 +163,12 @@ def _cost_differs(values, manual):
                  or to_decimal(values["amount"]) != to_decimal(manual["cost"])))
 
 
+def _same_detail(entry, values, period):
+    return entry.batch.period == period and all(
+        entry.values.get(k) == values.get(k) for k in ("order_no", "line_no", "fee_type")
+    )
+
+
 def _prepare(request, shop: Shop, payload: dict) -> _Plan:
     scope = request.platform_scope
     for key in ("source", "kind", "fmt", "period", "filename", "content"):
@@ -234,15 +240,22 @@ def _prepare(request, shop: Shop, payload: dict) -> _Plan:
                         blocked, resolution, reason = True, "review", "同一费用的来源金额不一致，需送交复核。"
         key = (row.values.get("order_no"), row.values.get("line_no"))
         target = targets.get(row.line)
-        if kind == "orders" and isinstance(target, Record):
-            if any(_cost_differs(values, target.inputs) for values in existing_costs.get(key, ())):
+        if kind == "orders" and target:
+            original = target if isinstance(target, Record) else target.manual
+            moved = resolution == "correct" and not _same_detail(target, row.values, payload["period"])
+            if original and (row.values.get("order_no"), row.values.get("sku")) != (original.order_id, original.sku):
+                blocked, resolution, reason = True, "", "订单或 SKU 变化，不能沿用原手录关联。"
+            elif (original and (isinstance(target, Record) or moved)
+                  and any(_cost_differs(values, original.inputs) for values in existing_costs.get(key, ()))):
                 blocked, resolution, reason = True, "", "已导入费用与手录成本不一致，须先核对原值。"
         if (kind == "fees" and not row.errors and row.values.get("fee_type") == "cost"
                 and _cost_differs(row.values, manual_costs.get(key))):
             if row.status in ("new", "incomplete") or (resolution == "correct" and target.status != "new"):
                 blocked, reason = True, "与关联的手录成本不一致。请先导入手工费用原值与依据，再送交候选复核。"
             elif resolution == "correct":
-                if row.values.get("currency") != target.values.get("currency"):
+                if not _same_detail(target, row.values, payload["period"]):
+                    blocked, resolution, reason = True, "", "费用归属变化且与手录成本不符，请核对原始明细。"
+                elif row.values.get("currency") != target.values.get("currency"):
                     blocked, resolution, reason = True, "", "与手录成本币种不符，须核对原币和来源。"
                 elif row.values["amount"] != target.values.get("amount"):
                     blocked, resolution, reason = True, "review", "更正金额与手录成本不符，需送交复核。"
