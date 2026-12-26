@@ -3,7 +3,7 @@
 tasks:
   T-911:
     title: 供应链补货、受控采购及分批到货
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-601, ACC-602, ACC-603]
     depends_on: [T-803, T-305, T-308, T-309, T-310]
     write_scope:
@@ -26,13 +26,17 @@ tasks:
       - tests/platform/test_review_flow.py
       - tests/platform/test_sync_worker.py
       - tests/platform/verify_supply_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 e46e9d3。ACC-601 原样例 240 件、三仓授权、同 SKU 参数对照、在途防重、零缺口、对照差异、最低起订量为零、过期与证据不足均复核。ACC-602 撤权、越级、自审、驳回、修改重审、超时原键查证和高额三人审批通过。ACC-603 100 件先收 60 检入 55，剩余未收 40 待检 5，分批补至 100 人工核对关闭。
+      独立树复验计划 19、采购 21、页面 4 项，集成树 62 项通过。独立树未构建 dist 的 WhiteNoise 提示在主树构建后消失。npm --prefix apps/platform/web run build 成功，入口 1031.48 kB 有体积提示，Django check 与迁移检查通过。python -m pytest -q 全仓 4358 项通过。
+      verify_supply_stack.py 在独立 PostgreSQL 五会话争用仅一条模拟执行，五次同键只收一次，重启、备份回切、未知回执禁止重发、导出核权通过。本机 Edge 从管理员授权、独立账号登录到两批入库关闭通过。仅本地台账和合成演练，Q-225 限制真实库存与异常完结，未接通真实 ERP、供应商或付费模型。
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
       按 V1.4-supply 验收演练逐条核对，独立演示数据库复验授权、并发、历史、备份及恢复，真实联调另列。
   T-921:
     title: 选品来源、九阶段评审与广告实验
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-604, ACC-605, ACC-606, ACC-607]
     depends_on: [T-911, T-210, T-402]
     write_scope:
