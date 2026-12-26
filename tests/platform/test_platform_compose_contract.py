@@ -113,3 +113,14 @@ def test_spa_entry_is_served_from_same_origin():
 
     assert settings.STATIC_URL == "/static/"
     assert settings.SPA_INDEX_PATH == settings.STATIC_ROOT / "index.html"
+
+
+def test_runtime_copies_all_local_django_apps():
+    """新增 Django 应用也必须进入运行镜像，包括迁移。"""
+    from django.conf import settings
+
+    runtime = DOCKERFILE_PATH.read_text(encoding="utf-8").split("AS runtime", 1)[1]
+    for app in settings.INSTALLED_APPS:
+        module = app.split(".")[0]
+        if (PLATFORM_DIR / module).is_dir():
+            assert f"COPY apps/platform/{module}/ ./{module}/" in runtime
