@@ -712,10 +712,28 @@ tasks:
       完成标准：全部关联 ACC 通过。逐条比对命中来源与正文支持性，伪造引用或无依据承诺被拦截，缺证据列待补材料并转人工。
   T-601:
     title: 交付本机一键启动与首次管理员创建登录会话
-    status: IN_PROGRESS
+    status: DONE
     accepts: [ACC-520, ACC-521, ACC-522, ACC-523, ACC-524, ACC-525, ACC-526]
     depends_on: []
     write_scope: [.gitignore, apps/platform, deploy/compose, tests/platform]
+    evidence: |-
+      2026-12-26 T-601 候选 56a5a75 在隔离合成环境实跑通过 ACC-520～526 全部 7 项，产品代码零改动；以 --no-ff 合入本地 main，合并提交 6521810。项目方授权由协调者直接复核结案，用户到 M1 完成后统一复核。
+      ACC-520 Docker Compose 一键启动后健康检查通过，宿主机端口只发布到 127.0.0.1，外部地址连接被拒、外部 Host 头返回 400；首次创建管理员后登录，页面标明身份、工作区、店铺与来源。ACC-521 同名并发创建只成功一次（201／409），败方口令被拒，异名并发创建均 409，重复创建后原口令仍可登录。ACC-522 错口令与未登录均 401，响应不含业务取值，日志无口令与摘要泄漏。ACC-523 退出后旧会话 401、原口令重登 200。ACC-524 重启后已退出会话仍 401、原账号重登 200。ACC-525 zh-CN、en-US、de-DE 响应一致。ACC-526 --internal 无出口网络下全流程通过，页面请求全为回环、无外部静态资源；静态检查经变异验证有效。
+      验证：python -m pytest -q tests/platform 141 项、python -m pytest -q 全仓 3737 项通过、1 项跳过（主目录未构建前端时构建产物断言），python scripts/plan.py check 通过。接口层证据 tests/platform/verify_running_stack.py（演示 29／29、断网 26／26、显式业务配置 21／21），页面级证据为无头浏览器端到端 16／16。
+      未验项与观察：真实模型调用按口径关闭；Q-228 未退出会话在重启后仍有效，只作观察不作门槛。项目方本人目视确认按 2026-12-26 决定跳过，改为自动化端到端证据。
+    tests:
+      - tests/platform/test_acc520_first_admin_login.py
+      - tests/platform/test_acc521_same_username.py
+      - tests/platform/test_acc521_setup_conflict.py
+      - tests/platform/test_acc522_auth_failure.py
+      - tests/platform/test_acc523_logout.py
+      - tests/platform/test_acc524_restart.py
+      - tests/platform/test_acc525_locale.py
+      - tests/platform/test_acc526_offline.py
+      - tests/platform/test_business_workspace_config.py
+      - tests/platform/test_frontend_csrf.py
+      - tests/platform/test_platform_compose_contract.py
+      - tests/platform/test_verify_running_stack_helpers.py
     questions: [Q-013, Q-027]
     verify: |-
       python -m pytest -q tests/platform
