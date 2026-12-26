@@ -1,9 +1,9 @@
 @echo off
 setlocal
 chcp 65001 >nul
-title Wolin V1.6 - stop
+title Bozhige V1.6 - stop
 pushd "%~dp0" || exit /b 1
-echo 停止跨境电商平台 V1.6 ...
+echo 正在停止博志舸 V1.6 ...
 if exist ".venv\Scripts\python.exe" (
     ".venv\Scripts\python.exe" -I -X utf8 "deploy\compose\platform_control.py" stop
 ) else (

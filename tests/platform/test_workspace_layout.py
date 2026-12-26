@@ -2,6 +2,15 @@
 from test_workbench_web import WEB, check_js
 
 
+def test_brand_in_tab_and_shared_header():
+    title = (WEB.parent / "index.html").read_text(encoding="utf8")
+    brand = (WEB / "views/ProductBrand.vue").read_text(encoding="utf8")
+    assert "<title>博志舸" in title
+    assert "博志舸" in brand and "Bozhige" in brand
+    for page in ("App.vue", "views/WorkspaceView.vue"):
+        assert "<ProductBrand" in (WEB / page).read_text(encoding="utf8")
+
+
 def test_navigation_tracks_the_active_panel_and_shop_domain():
     check_js("""
         import { activeSection } from './workbench.js'

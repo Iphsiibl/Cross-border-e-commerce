@@ -1,4 +1,4 @@
-# 本机平台（V1.1 至 V1.6）
+# 博志舸 Bozhige · 本机平台（V1.1 至 V1.6）
 
 Django 模块化单体 + Vue 3 / Element Plus 前端 + PostgreSQL，按 ADR-0006 与 ADR-0007 组织。
 前端与后端分开开发，构建后同源部署：前端产物放在 `web/dist`，由 Django 在 `/static/` 提供，
