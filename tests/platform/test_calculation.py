@@ -24,7 +24,7 @@ def calculate(monkeypatch):
     return calculate
 
 
-@pytest.mark.parametrize("source,exit_code", [("DEMO-FX", 0), ("", 2)])
+@pytest.mark.parametrize("source,exit_code", [("DEMO-FX", 0), (" DEMO-FX ", 0), ("", 2)])
 def test_552_556_cli_contract_and_four_scopes(calculate, source, exit_code):
     fields = [
         ("标价销售", "1000"), ("折扣", "50"), ("已收款", "950"), ("退款", "100"),
@@ -55,6 +55,10 @@ def test_552_556_cli_contract_and_four_scopes(calculate, source, exit_code):
             "850.00", "300.00", "35.29%")
         assert scopes["净实收"]["value"] == "850.00"
         assert scopes["贡献利润（ERP 口径）"]["value"] == "530.00"
+        assert scopes["贡献利润（Agent 口径）"]["deduction_table"] == expected["deduction_table"]
+        erp = scopes["贡献利润（ERP 口径）"]["deduction_table"]
+        assert erp["title"] != expected["deduction_table"]["title"]
+        assert {"平台费", "商品成本"} <= {item["field"] for item in erp["items"]}
         assert result["record_status"] == "已保存" and not result["missing"]
         assert result["rule_version"]
     else:
@@ -71,6 +75,7 @@ def test_552_usd_cost_needs_no_rate_and_absent_receipt_is_not_evidence(calculate
     for scope in result["scopes"]:
         if scope["label"] in ("净实收", "贡献利润（ERP 口径）"):
             assert scope["value"] is None and scope["reasons"]
+            assert "按标价销售" not in scope["definition"]
 
 
 @pytest.mark.parametrize("bad", [

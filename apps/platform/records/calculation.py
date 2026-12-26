@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import date
 from typing import Any
 
+from finance.basis import DeductionTable
 from finance.bridge.cli import build_result
 from finance.precision import money_result
 
@@ -16,6 +17,20 @@ FIELDS = frozenset(AMOUNTS) | {
     "order_id", "sku", "source_id", "as_of", "cost_currency",
     "rate", "rate_date", "rate_version", "rate_source",
 }
+
+
+def _deductions(table: DeductionTable | None) -> dict[str, Any] | None:
+    if table is None:
+        return None
+    return {
+        "title": table.title,
+        "items": [
+            {"field": row.field, "status": row.status.value,
+             "amount": money_result(row.amount).display if row.amount is not None else None,
+             "currency": row.currency, "source": row.source, "note": row.note}
+            for row in table.items
+        ],
+    }
 
 
 def calculate(inputs: dict[str, str]) -> dict[str, Any]:
@@ -36,20 +51,27 @@ def calculate(inputs: dict[str, str]) -> dict[str, Any]:
     ]
     rate = None
     if inputs.get("rate"):
-        rate = {"rate": inputs["rate"], "source": inputs.get("rate_source", "").strip() or None,
+        source = inputs.get("rate_source", "")
+        rate = {"rate": inputs["rate"], "source": source if source.strip() else None,
                 "date": inputs.get("rate_date") or None}
     bridge = build_result({"as_of": day, "amounts": amounts, "exchange_rate": rate})
     result = bridge.to_dict()
     scopes = []
     for item in bridge.basis_report.scopes:
+        definition = item.definition
+        deductions = item.deductions
         value = money_result(item.value).display if item.value is not None else None
         reasons = list(item.reasons)
         # Q-254 的展示只承认实填的已收款。CLI 有独立的推算能力。
+        if item.label == "净实收":
+            definition = "按明确填报的已收款扣除退款，不推算已收款。"
         if not inputs.get("received") and item.label in ("净实收", "贡献利润（ERP 口径）"):
             value = None
+            deductions = None
             reasons = ["未提供已收款，无法核实该口径。"]
         scopes.append({
-            "label": item.label, "definition": item.definition, "formula": item.formula,
+            "label": item.label, "definition": definition, "formula": item.formula,
+            "deduction_table": _deductions(deductions),
             "value": value, "currency": item.currency,
             "evidence_sources": list(item.evidence_sources), "reasons": reasons,
         })
