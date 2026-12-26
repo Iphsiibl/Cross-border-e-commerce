@@ -18,3 +18,7 @@ node_modules/
 coverage/
 playwright-report/
 test-results/
+
+# M1 platform build output and local runtime artifacts
+apps/platform/web/dist
+.local/

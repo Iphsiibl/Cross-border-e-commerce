@@ -1,0 +1,172 @@
+# 本机平台（M1 · V1.1 首个可验收场景）
+
+Django 模块化单体 + Vue 3 / Element Plus 前端 + PostgreSQL，按 ADR-0006 与 ADR-0007 组织。
+前端与后端分开开发，构建后同源部署：前端产物放在 `web/dist`，由 Django 在 `/static/` 提供，
+接口在 `/api/`，页面与接口同源，不需要跨域配置。
+
+## 目录
+
+| 路径 | 说明 |
+| --- | --- |
+| `config/` | Django 项目配置、路由与单页应用入口视图 |
+| `accounts/` | 本地身份：首次创建管理员、登录会话、身份解析、第三方登录扩展点 |
+| `workspaces/` | 工作区与店铺记录 |
+| `web/` | Vue 3 + Element Plus 前端（Vite 工程） |
+| `requirements*.txt` | Python 依赖清单与锁定版本 |
+| `entrypoint.py` | 容器启动入口：先迁移数据库，再交给 gunicorn |
+
+## 已确认口径的落点
+
+- **服务只监听回环地址**：应用只接受 `127.0.0.1`、`localhost`、`[::1]`（`PLATFORM_ALLOWED_HOSTS`）；
+  宿主机端口由 Docker Compose 绑定到 `127.0.0.1:8001`。
+- **身份只来自服务端会话**：`/api/session` 的角色、工作区、店铺与来源全部从服务端记录解析；
+  请求参数里带 `role`、`workspace`、`shop` 一律不生效。
+- **口令交给成熟认证组件**：Django 默认哈希器存储不可逆摘要，使用 Django 自带的默认口令校验器，
+  本项目不另写强度规则。明文口令不落库、不写日志、不出现在响应。
+- **首次创建本地管理员**：数据库唯一闸门保证并发创建只成功一次；已有本地管理员时一律返回
+  409 并说明已存在本地管理员（先判定是否已有管理员，再处理账号重名）；同名重复创建与
+  同名并发创建都得到同一个明确结论，且不覆盖原账号标识与口令。
+- **本机显式配置**：站点、时区、币种与演示店铺来自环境变量（默认取合成账期 A 的
+  `US` / `America/Los_Angeles` / `USD` / `US-01`），不按浏览器语言或地区推断；
+  应用不安装 `LocaleMiddleware`。
+- **业务工作区取值没有默认值**：编号、显示名、店铺、站点、时区、币种与来源的口径未决
+  （开放问题 Q-231），因此全部只来自本机显式配置（`PLATFORM_BUSINESS_*`，可在 Compose 中传入）。
+  缺任何一项时创建业务工作区会被拒绝并列出缺少的配置项，不会写入任何默认业务事实。
+  演示工作区取值已确认，不受影响。
+- **退出后旧会话失效**：退出时服务端会话记录被删除，原会话标识再次访问受保护入口返回 401。
+- **第三方登录只预留不启用**：`accounts/providers.py` 提供登记接口，
+  `PLATFORM_THIRD_PARTY_LOGIN_ENABLED` 默认关闭，不配置任何外部凭据。
+- **M1 不开启真实模型调用**：`PLATFORM_MODEL_ENABLED` 默认关闭。
+
+## 本机开发
+
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r apps/platform/requirements-dev.txt
+.\.venv\Scripts\python.exe apps/platform\manage.py migrate
+.\.venv\Scripts\python.exe apps/platform\manage.py runserver 127.0.0.1:8001
+```
+
+前端开发服务（只监听回环地址，接口代理到 8001）：
+
+```powershell
+Push-Location apps/platform/web
+npm install
+npm run dev
+```
+
+## 一键启动（Docker Compose）
+
+先复制环境变量样例并按本机情况修改（`.env` 不入库）：
+
+```powershell
+Copy-Item deploy/compose/.env.example deploy/compose/.env
+docker compose -p m1-t601 -f deploy/compose/compose.yaml up -d --build
+```
+
+- 应用：<http://127.0.0.1:8001>
+- 数据库：127.0.0.1:5433（独立库名与独立角色，不连接任何共享业务库）
+- 宿主机端口只绑定回环地址：`ports` 写的是 `127.0.0.1:8001:8000` 与 `127.0.0.1:5433:5432`，
+  所以外部主机地址连不上这两个端口；容器内 gunicorn 监听 `0.0.0.0:8000`，容器端口映射必须如此。
+- 容器名、网络名与卷名都由 Compose 按项目名 `m1-t601` 生成，没有写死名称。
+
+### 关于网络出口
+
+`platform` 网络是**普通 bridge 网络，不是 `internal`**。原因是实测结论：Docker 不会为
+`internal` 网络上的容器建立端口映射（`NetworkSettings.Ports` 为空），发布到 127.0.0.1 的端口
+会直接不可用，服务就没法在本机访问了。因此编排网络保留外网出口，**「无外网也能完成全程」
+由应用行为保证**，不是由网络隔离保证：
+
+- 应用只在首次创建、登录、退出、读取会话时与本机 PostgreSQL 通信，不发起任何外部请求；
+- `tests/platform/test_acc526_offline.py` 在测试中记录 socket 连接目标，断言全过程没有非回环连接；
+- 独立断网验证：把同一镜像放到一个 `--internal` 网络里（该网络没有任何外网出口），
+  从网络内部驱动完整流程，确认断网状态下首次创建与登录仍能完成：
+
+```powershell
+docker network create --internal m1t601-iso-net
+docker run -d --name m1t601-iso-db --network m1t601-iso-net `
+  -e POSTGRES_DB=iso_db -e POSTGRES_USER=iso_user -e POSTGRES_PASSWORD=iso_synthetic_pw postgres:17-alpine
+$deadline = (Get-Date).AddSeconds(60)
+do {
+  docker exec m1t601-iso-db pg_isready -h 127.0.0.1 -U iso_user -d iso_db
+  if ($LASTEXITCODE -eq 0) { break }
+  if ((Get-Date) -ge $deadline) { throw '数据库启动超时' }
+  Start-Sleep -Seconds 1
+} while ($true)
+docker run -d --name m1t601-iso-app --network m1t601-iso-net `
+  -e PLATFORM_DB_ENGINE=postgresql -e PLATFORM_DB_HOST=m1t601-iso-db -e PLATFORM_DB_PORT=5432 `
+  -e PLATFORM_DB_NAME=iso_db -e PLATFORM_DB_USER=iso_user -e PLATFORM_DB_PASSWORD=iso_synthetic_pw `
+  -e PLATFORM_SECRET_KEY=iso-synthetic-key -e PLATFORM_ALLOWED_HOSTS=127.0.0.1,localhost,[::1],m1t601-iso-app `
+  m1-t601-app
+docker run --rm --network m1t601-iso-net `
+  -v "${PWD}:/work:ro" m1-t601-app python /work/tests/platform/verify_running_stack.py `
+  --base-url http://m1t601-iso-app:8000 --username iso-admin --password Iso-Synthetic-Test-2026
+```
+
+清理容器和临时数据库卷后移除网络。
+
+```powershell
+docker rm -fv m1t601-iso-app m1t601-iso-db
+docker network rm m1t601-iso-net
+```
+
+停止并清理：
+
+```powershell
+docker compose -p m1-t601 -f deploy/compose/compose.yaml down
+```
+
+## 验证命令
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q tests/platform
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+对**已启动的实例**做真实服务验收（脚本只依赖标准库，按真实前端方式带 CSRF cookie 与请求头）：
+
+```powershell
+.\.venv\Scripts\python.exe tests/platform/verify_running_stack.py `
+  --base-url http://127.0.0.1:8001 --username <账号标识> --password <口令> `
+  --restart-command "docker compose -p m1-t601 -f deploy/compose/compose.yaml restart app"
+```
+
+脚本等待健康检查通过，再访问首页确认 CSRF cookie。首次运行仅使用独立空库和合成口令。
+
+- 未配齐业务配置时，先验证业务创建被拒，再按演示契约核对 DEMO、US-01、US、USD 和演示来源。
+  同名并发候选使用传入口令及其追加 `-Alternate` 的版本，重跑需使用实际胜方口令。
+- 验证业务工作区时，在启动 Compose 和运行脚本的同一终端显式设置全部七个
+  `PLATFORM_BUSINESS_*` 环境变量（见 compose.yaml）。脚本不读取 .env 文件。
+  创建的账号标识会追加 `-biz`，创建、登录和各语言会话均按这七项配置核对。
+  验证业务场景后另用空库验证演示场景。
+- 已有管理员时追加 `--skip-setup`，传入完整账号标识和实际口令，业务账号仍需提供七项配置。
+  该模式只查询创建状态，不发起创建请求。空库返回退出码 2，不尝试登录。
+
+演示空库验证覆盖并发创建（同名与异名）、同名重复创建、并发登录、
+错口令、未登录直达、请求语言无关性、退出后旧会话失效与重启后表现。
+其中「重启后未退出的会话是否仍有效」属未确认口径 Q-228，脚本只打印观察记录，不计入验收成败。
+
+## 前端构建
+
+```powershell
+Push-Location apps/platform/web
+npm ci
+npm run build
+```
+
+构建会输出 Vite 的体积提示：
+
+```
+(!) Some chunks are larger than 500 kB after minification.
+```
+
+这是 **警告不是错误**：产物是单个 JS 包（约 990 KB，gzip 后约 320 KB）和单个 CSS 包
+（约 365 KB，gzip 后约 49 KB），主要来自 Element Plus 组件库整包引入。它对本机单用户工具
+可以接受，理由是：
+
+- 本机加载，不经公网，体积不影响用户体验；
+- 拆包会引入动态 import 的加载顺序与同源部署复杂度，收益与成本不匹配；
+- 产物完全在本机提供，不引用任何外部静态资源（ACC-526 要求）。
+
+若后续要减小体积，正确做法是按需引入 Element Plus 组件或路由级懒加载，
+而不是删减依赖或改构建配置；本版不做，属于优化项而非缺陷。

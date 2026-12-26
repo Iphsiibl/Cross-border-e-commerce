@@ -1,0 +1,5 @@
+# 本机平台开发与测试依赖。
+-r requirements.txt
+pytest>=8,<10
+pytest-django>=4.9,<5
+PyYAML>=6.0.2,<7

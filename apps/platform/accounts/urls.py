@@ -1,0 +1,17 @@
+"""平台接口路由。"""
+
+from __future__ import annotations
+
+from django.urls import path
+
+from accounts import views
+
+urlpatterns = [
+    path("health", views.health, name="api-health"),
+    path("setup/status", views.setup_status, name="api-setup-status"),
+    path("setup", views.setup, name="api-setup"),
+    path("auth/login", views.login, name="api-login"),
+    path("auth/logout", views.logout, name="api-logout"),
+    path("auth/third-party", views.third_party_status, name="api-third-party"),
+    path("session", views.current_session, name="api-session"),
+]
