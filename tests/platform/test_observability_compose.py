@@ -1,6 +1,9 @@
 """ACC-574/576 对外端口、有限重启和采集方向。"""
 from pathlib import Path
+import errno
+from unittest.mock import MagicMock
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2] / "deploy" / "compose"
@@ -47,3 +50,17 @@ def test_local_trace_log_survives_restart_in_its_own_volume():
     dockerfile = (ROOT / "Dockerfile").read_text(encoding="utf-8")
     assert "COPY apps/platform/observability/" in dockerfile
     assert "/var/lib/platform-traces" in dockerfile
+
+
+def test_timeout_is_not_proof_of_jaeger_refusal(monkeypatch):
+    import verify_trace_stack as smoke
+
+    sock = MagicMock()
+    monkeypatch.setattr(smoke.socket, "socket", lambda: sock)
+    result = sock.__enter__.return_value.connect_ex
+    for value in (0, errno.ETIMEDOUT):
+        result.return_value = value
+        with pytest.raises(RuntimeError):
+            smoke.check_refusal()
+    result.return_value = errno.ECONNREFUSED
+    smoke.check_refusal()

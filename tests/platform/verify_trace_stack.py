@@ -1,11 +1,13 @@
 """只对本轮新建的空白合成实例核验本机链路、授权及采集侧故障。"""
 import argparse
+import errno
 import json
 import re
 import secrets
 import socket
 import subprocess
 import time
+from threading import Barrier
 from concurrent.futures import ThreadPoolExecutor
 
 from verify_record_stack import call
@@ -18,20 +20,29 @@ def inspect_container(name, field):
     ))
 
 
+def check_refusal():
+    with socket.socket() as client:
+        client.settimeout(2)
+        result = client.connect_ex(("127.0.0.1", 16686))
+        if result not in (errno.ECONNREFUSED, 10061):
+            raise RuntimeError(f"未证实 Jaeger 拒绝直连，连接结果 {result}")
+
+
 def verify(port, project, disabled=False):
+    if not __debug__:
+        raise RuntimeError("验收必须启用 Python 断言。")
     if not re.fullmatch("m1verify[a-z0-9]+", project):
         raise ValueError("须使用 m1verify 开头的专属合成项目。")
     app, collector, jaeger = (project + "-" + name + "-1" for name in ("app", "collector", "jaeger"))
-    assert inspect_container(app, "NetworkSettings.Ports")["8000/tcp"] == [
+    if inspect_container(app, "NetworkSettings.Ports").get("8000/tcp") != [
         {"HostIp": "127.0.0.1", "HostPort": str(port)}
-    ]
+    ]:
+        raise RuntimeError("专属回环端口与实际绑定不符。")
     for container in (collector, jaeger):
         mapping = inspect_container(container, "NetworkSettings.Ports")
         assert not any(mapping.values()) and inspect_container(container, "State.Running")
         print("PASS", container, "宿主机端口映射", mapping)
-    with socket.socket() as client:
-        client.settimeout(2)
-        assert client.connect_ex(("127.0.0.1", 16686)) != 0
+    check_refusal()
     print("PASS 宿主机直连 127.0.0.1:16686 被拒")
     url = f"http://127.0.0.1:{port}"
     guest = Client(url)
@@ -85,13 +96,19 @@ def verify(port, project, disabled=False):
         for path in (target + "trace/" + trace_id, query):
             assert client.call(path)[0] == 403
 
-    def read_one(tid):
-        result = call(login("owner"), "operations?trace_id=" + tid)[1]
+    def read_one(tid, barrier=None):
+        client = login("owner")
+        if barrier:
+            barrier.wait(timeout=10)
+        result = call(client, "operations?trace_id=" + tid)[1]
         assert {t["trace_id"] for t in result["traces"]} == {tid}
         assert {log["trace_id"] for log in result["logs"]} == {tid}
 
+    ids = [t["trace_id"] for t in state["traces"][:2]]
+    assert len(set(ids)) == 2
+    barrier = Barrier(2)
     with ThreadPoolExecutor(max_workers=2) as pool:
-        list(pool.map(read_one, [t["trace_id"] for t in state["traces"][:2]]))
+        list(pool.map(read_one, ids, [barrier, barrier]))
     if not disabled:
         assert not state["degraded"] and trace["exported"]
         for _ in range(12):
