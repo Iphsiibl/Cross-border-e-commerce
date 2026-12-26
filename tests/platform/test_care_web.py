@@ -86,3 +86,19 @@ def test_privacy_by_view_and_revision():
     for key in ('message.text', 'message.answer', 'message.translation', 'message.attachment',
                 'history.note', 'v-html', 'JSON.stringify'):
         assert key not in ticket
+
+
+def test_611_anonymous_trends_and_only_verified_candidates():
+    check_js("""
+        import { trendRows, ticketActions } from './care.js'
+        const row={month:'2026-10',sku:'A',requests:2,batch_id:1,supplier_id:3,reason:'size'}
+        const book={demo:true,roles:['service'],state:{trends:[{...row,batch:'private',supplier:'private'}]}}
+        assert.deepEqual(trendRows(book),[row])
+        assert.deepEqual(trendRows({...book,roles:['safety']}),[])
+        assert.deepEqual(trendRows({...book,demo:false}),[])
+        assert.deepEqual(trendRows({...book,state:{trends:[{...row,batch_id:'batch-private'}]}}),[])
+        const candidate=message=>ticketActions(book,{status:'open'},message,0).includes('candidate')
+        assert.ok(!candidate({status:'manual',citations:[]}))
+        assert.ok(candidate({status:'delivered',citations:[{id:1,version:1}]}))
+        assert.ok(!candidate({status:'purged',citations:[{id:1,version:1}]}))
+    """)

@@ -1,13 +1,14 @@
 <script setup>
 import { computed, ref } from 'vue'
 import { decode } from '../market'
-import { outstanding, permitted, reasons, returnData, returnSteps, stages } from '../care'
+import { outstanding, permitted, reasons, returnData, returnSteps, stages, trendRows } from '../care'
 import MarketInput from './MarketInput.vue'
 
 const props = defineProps({book:Object,busy:Boolean,ticket:Object})
 const emit = defineEmits(['act'])
 const indicators = { return_requests:'申请数',received_returns:'实收件数',refund_amount:'退款金额',closed_tickets:'关闭工单数' }
 const rows = computed(()=>props.ticket ? returnSteps(props.ticket) : [])
+const trends = computed(()=>trendRows(props.book))
 const blank = ()=>({ qty:null,amount:'',evidence:'',reason:'unknown',batch:'',supplier:'' })
 const stage = ref(rows.value[0] || '')
 const form = ref(blank())
@@ -80,4 +81,16 @@ function submit() {
     </form>
   </section>
   <p v-else class="surface empty">请先在模拟客户窗口建立工单。</p>
+  <section v-if="trends.length" class="surface">
+    <h2>按月查看退货申请</h2>
+    <p class="muted">按 SKU 和原因汇总。批次与供应商仅展示本次查询的临时编号，缺失凭证时不关联。关联不等于责任认定。</p>
+    <div class="c-scroll"><table>
+      <thead><tr><th>月份</th><th>SKU</th><th>原因</th><th>批次</th><th>供应商</th><th>申请数</th></tr></thead>
+      <tbody><tr v-for="(r,i) in trends" :key="i">
+        <td>{{ r.month }}</td><td>{{ r.sku }}</td><td>{{ reasons[r.reason] || '未知' }}</td>
+        <td>{{ r.batch_id ? '#'+r.batch_id : '未关联' }}</td>
+        <td>{{ r.supplier_id ? '#'+r.supplier_id : '未关联' }}</td><td>{{ r.requests }}</td>
+      </tr></tbody>
+    </table></div>
+  </section>
 </template>

@@ -63,7 +63,7 @@ export function ticketActions(book,ticket,message,now) {
     result.push('assign','evidence')
     if (ticket.status==='open' && ['manual','delivered','purged'].includes(state)) result.push('submit_review')
     if (ticket.status==='review' && (!ticket.urgent || (ticket.reviewed && ticket.safety_status==='reviewed'))) result.push('close')
-    if (state!=='purged') result.push('candidate')
+    if (state!=='purged' && message.citations?.length) result.push('candidate')
   }
   if (ticket.urgent && permitted(book,'acknowledge')) {
     if (ticket.safety_status==='pending') result.push('acknowledge')
@@ -88,4 +88,11 @@ export function returnData(ticket,stage,form) {
   return { id:ticket.id,stage,evidence,reason,batch,supplier,
     qty:['request','receive'].includes(stage) ? form.qty : null,
     amount:stage==='refund' ? form.amount : '', currency:stage==='refund' ? 'USD' : '' }
+}
+
+export function trendRows(book) {
+  if (!tabsFor(book).includes('returns')) return []
+  const anonymous = id => id===null || (Number.isSafeInteger(id) && id>0)
+  return (book.state.trends || []).filter(row=>anonymous(row.batch_id) && anonymous(row.supplier_id))
+    .map(({month,sku,requests,batch_id,supplier_id,reason})=>({month,sku,requests,batch_id,supplier_id,reason}))
 }
