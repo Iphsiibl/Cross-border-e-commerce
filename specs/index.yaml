@@ -778,7 +778,7 @@ tasks:
       M1 口径定稿（2026-12-26）：业务工作区不设默认编号、显示名、站点、时区、币种与来源标注，一律取本机显式配置，缺任一必需取值时拒绝创建、不创建工作区记录且不写入任何业务事实（Q-231）；管理员创建业务工作区时自动成为该工作区的管理员成员，可见该工作区的店仓与账号，不设该工作区的独立管理员账号，同一管理员可同时属于多个工作区并按各工作区分别授权（Q-230）；首个管理员默认只绑定工作区、店仓逐项配置，演示工作区内置店铺 US-01 默认可见且只用于身份标注（Q-227）。
   T-603:
     title: 交付账号与店仓授权管理
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-535, ACC-536, ACC-537, ACC-538, ACC-539, ACC-540, ACC-541, ACC-542, ACC-543]
     depends_on: [T-602]
     write_scope:
@@ -794,6 +794,13 @@ tasks:
       - deploy/compose/Dockerfile
       - tests/platform
     questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-227, Q-230]
+    evidence: |-
+      2026-12-26 协调者 Codex 按 T-601、T-602 已登记的 M1 直接复核安排逐项复验，项目方统一复核留至 M1。候选 e5b4106 合入 ebeab8a，镜像补丁 c52d524 合入 509ed76。复核使用独立工作树，未另派人员。
+      ACC-535 显式工作区、多角色和多店铺创建成功，重名 409 不覆盖。T-602 合成库迁移后首个管理员默认店铺仅作标注，原查看者保留绑定，新增账号在新进程用原口令登录并读回角色和店铺。ACC-536、537 管理与财务分别判定，查看者只读，按已授权店铺过滤账号及计数。
+      ACC-538、539 仓库明细须同时匹配本地与模拟 ERP 的同一店仓，单侧仅授权店铺时仓库计数为零，缺映射或越权 403 不返汇总。重复或异常工作区参数无法扩权。计数与合计反例另由 python -m pytest -q tests/access/scope 120 项复验。ACC-540、541 逐项撤销在原会话立即生效，未撤店铺仍可读，停用后新旧登录均不可用，历史保留。
+      ACC-542、543 管理员按对象回读变动和拒绝原因，版本记不适用，不收录自由文本和口令。并发改权一次成功、一次 409，审计写入失败时创建、改权和停用全部回退。PostgreSQL 17 临时库运行 test_account_grants.py 和 test_acc534_concurrent_isolation.py 共 30 项通过。
+      实现前 18 项失败。独立树 python -m pytest -q tests/platform 199 项通过，开发树和集成树 python -m pytest -q 各 3796 项通过，无跳过。后补镜像契约 1 项先失败，修复后主目录授权、前端请求、离线及编排 91 项串行通过（含新增用例，原并行补测争用 SQLite 测试库），最终收集 3797 项。Django check、makemigrations --check --dry-run、npm run build 通过。Vite 主包超过 500 kB，管理页已按需加载。
+      Chromium 合成账号创建、改权、停用及审计通过，无页面外部请求。隔离 Compose 启动和健康检查通过，确认账号与审计迁移均已应用，临时卷已回收。未接入真实 ERP、实账或模型。复算记录读取由 T-605 承接。
     tests:
       - tests/platform/test_account_grants.py
       - tests/platform/test_frontend_csrf.py
