@@ -16,6 +16,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from accounts import services as accounts
+from finance.basis.model import to_decimal
 from records.models import Record
 from records.services import authorize
 from workbench.services import ScopeDenied
@@ -188,6 +189,15 @@ def _prepare(request, shop: Shop, payload: dict) -> _Plan:
     blocked = False
     seen = set()
     rates = _rate_conflicts(known, result.rows) if kind == "rates" else set()
+    manual_costs = {}
+    if kind == "fees":
+        orders = _current(shop, version).select_related("manual").filter(
+            batch__kind="orders", batch__period=payload["period"], linked__isnull=True, manual__isnull=False,
+        )
+        for order in orders:
+            inputs = order.manual.inputs
+            if inputs.get("cost") and inputs.get("cost_currency"):
+                manual_costs[order.values.get("order_no"), order.values.get("line_no")] = inputs
     for row in result.rows:
         if any("超出授权范围" in e for e in row.errors) or (not demo and _sample(row.raw, row.values, examples)):
             raise _denied()
@@ -203,6 +213,16 @@ def _prepare(request, shop: Shop, payload: dict) -> _Plan:
             if target:
                 resolution = "correct" if match.source == source else "link"
                 targets[row.line] = target
+                if kind == "fees" and resolution == "link" and isinstance(target, Entry):
+                    if target.values.get("currency") != row.values.get("currency"):
+                        blocked, resolution, reason = True, "", "币种不同，须核对原币和来源。"
+                    elif target.values.get("amount") != row.values.get("amount"):
+                        blocked, resolution, reason = True, "review", "同一费用的来源金额不一致，需送交复核。"
+        if (kind == "fees" and row.status == "new" and row.values.get("fee_type") == "cost"
+                and (manual := manual_costs.get((row.values.get("order_no"), row.values.get("line_no"))))):
+            if (row.values["currency"] != manual["cost_currency"]
+                    or to_decimal(row.values["amount"]) != to_decimal(manual["cost"])):
+                blocked, reason = True, "与关联的手录成本不一致。请先导入手工费用原值与依据，再送交候选复核。"
         if row.errors or (row.status == "conflict" and not resolution):
             blocked = True
         if row.status != "duplicate" and rid in seen:
@@ -224,6 +244,8 @@ def _prepare(request, shop: Shop, payload: dict) -> _Plan:
 
 @_service
 def propose(request, payload: dict) -> dict:
+    from .quality.checks import check
+
     shop = _access(request, payload.get("shop"))
     observed = timezone.now().isoformat()
     plan = _prepare(request, shop, payload)
@@ -233,7 +255,13 @@ def propose(request, payload: dict) -> dict:
         "blocked": plan.blocked,
     }
     token = signing.dumps(proof, key=settings.SESSION_BOOT_ID, salt=_SALT)
-    return {"token": token, "version": plan.version, "rows": plan.rows,
+    # 预检只读取授权账期，以便检查候选行的订单、汇率及结算引用。
+    context = _current(shop, plan.version).filter(batch__period=payload["period"], linked__isnull=True)
+    rows = [{"kind": entry.batch.kind, "values": entry.values, "source": entry.batch.source,
+             "record_id": entry.record_id, "status": entry.status} for entry in context]
+    rows.extend(dict(r, kind=payload["kind"], source=payload["source"], record_id=r["values"].get("record_id"))
+                for r in plan.rows)
+    return {"token": token, "version": plan.version, "rows": plan.rows, "issues": check(rows, period=payload["period"]),
             "counts": plan.counts, "blocked": plan.blocked}
 
 

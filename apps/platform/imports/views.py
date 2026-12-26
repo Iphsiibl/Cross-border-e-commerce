@@ -119,3 +119,33 @@ def preview(request, data, ledger):
 def confirm(request, data, ledger):
     result, status = ledger.commit(request, data)
     return json_response(result, status)
+
+
+_PERIOD = {"shop", "period"}
+
+
+@require_GET
+@endpoint(_PERIOD, browse=True)
+@with_ledger
+def quality(request, data, ledger):
+    from imports.quality import services
+    return json_response(services.overview(request, data))
+
+
+def _change(operation, keys):
+    @require_POST
+    @endpoint(keys)
+    @with_ledger
+    def change(request, data, ledger):
+        from imports.quality import services
+        if set(data) != keys and operation != "review":
+            raise ledger._invalid()
+        getattr(services, operation)(request, data)
+        return json_response({"ok": True})
+    return change
+
+
+quality_rule = _change("rule", _PERIOD | {"field", "source", "version"})
+quality_review = _change("review", _UPLOAD | {"token", "line"})
+quality_resolve = _change("resolve", _PERIOD | {"id", "decision", "reason"})
+quality_schedule = _change("schedule", _PERIOD | {"scheduled_at"})

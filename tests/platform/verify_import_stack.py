@@ -53,7 +53,7 @@ def compete(users, payloads, allowed):
         return list(pool.map(submit, range(2)))
 
 
-def verify(project, port):
+def start_demo(project, port):
     if not __debug__ or not re.fullmatch("m1verify[a-z0-9]+", project):
         raise RuntimeError("需要启用断言，并指定独立的 m1verify 测试实例。")
     binding = subprocess.check_output(["docker", "port", project + "-app-1", "8000/tcp"], text=True)
@@ -80,6 +80,11 @@ def verify(project, port):
     for name in ("finance", "viewer"):
         call(manager, "accounts", dict(creds[name], workspace_code="DEMO", role=name,
                                        shop_codes=["US-01"]), (201,))
+    return manager, login
+
+
+def verify(project, port):
+    manager, login = start_demo(project, port)
     users = login("finance"), login("finance")
     finance, viewer = users[0], login("viewer")
     path = "imports?shop=US-01"

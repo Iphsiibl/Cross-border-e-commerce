@@ -9,8 +9,9 @@ from backup.gate import maintenance_lock
 
 
 def process_page() -> bool:
+    from imports.quality.services import run_due
     from syncjobs.engine import run_once
-    return run_once()
+    return run_once() or run_due()
 
 
 class Command(BaseCommand):

@@ -33,7 +33,7 @@ def test_imports_in_deployment_and_version_manifest(folder):
 
 def test_accept_pre_upgrade_without_import_tables_but_reject_partial_loss(folder, monkeypatch):
     all_tables = connection.introspection.table_names()
-    old = [name for name in all_tables if not name.startswith(("imports_", "syncjobs_"))]
+    old = [name for name in all_tables if not name.startswith(("imports_", "syncjobs_", "quality_"))]
     assert len(old) < len(all_tables)
     with monkeypatch.context() as patch:
         patch.setattr(connection.introspection, "table_names", lambda *a, **kw: old)
@@ -44,7 +44,7 @@ def test_accept_pre_upgrade_without_import_tables_but_reject_partial_loss(folder
         # 此处模拟升级前未安装，已应用迁移时不允许忽略缺失的数据表。
         from django.db.migrations.recorder import MigrationRecorder
         with transaction.atomic():
-            MigrationRecorder.Migration.objects.filter(app__in=["imports", "syncjobs"]).delete()
+            MigrationRecorder.Migration.objects.filter(app__in=["imports", "syncjobs", "quality"]).delete()
             snapshot = archive.create("before_upgrade")
             old.append("imports_batch")
             with pytest.raises(archive.BackupError):

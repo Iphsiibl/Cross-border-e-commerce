@@ -9,4 +9,9 @@ urlpatterns = [
     path("imports/preview", views.preview),
     path("imports/confirm", views.confirm),
     path("imports/export", views.export),
+    path("imports/quality", views.quality),
+    path("imports/quality/rule", views.quality_rule),
+    path("imports/quality/review", views.quality_review),
+    path("imports/quality/resolve", views.quality_resolve),
+    path("imports/quality/schedule", views.quality_schedule),
 ]

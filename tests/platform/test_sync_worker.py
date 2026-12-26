@@ -103,11 +103,11 @@ def test_upgrade_from_import_version_and_missing_job_tables(monkeypatch, setting
         bid = archive.create("manual")["id"]
         assert queue <= set(json.loads((Path(folder) / (bid + ".json")).read_bytes())["tables"])
         with monkeypatch.context() as patch, transaction.atomic():
-            previous = list(names - queue)
+            previous = [name for name in names - queue if not name.startswith("quality_")]
             patch.setattr(connection.introspection, "table_names", lambda *a, **kw: previous)
             with pytest.raises(archive.BackupError):
                 archive.create("before_upgrade")
-            MigrationRecorder.Migration.objects.filter(app="syncjobs").delete()
+            MigrationRecorder.Migration.objects.filter(app__in=["syncjobs", "quality"]).delete()
             old = archive.create("before_upgrade")["id"]
             previous.append("syncjobs_job")
             with pytest.raises(archive.BackupError):
