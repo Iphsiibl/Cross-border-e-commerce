@@ -202,7 +202,7 @@ tasks:
       对照 T1 和 T2 跨重启导出，核对证据与人工关闭，验证未分配、重复退款、并发复核及越权。
   T-803:
     title: 证据调查、告警和 M1 断网联合验收
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-599]
     depends_on: [T-802]
     write_scope:
@@ -213,6 +213,14 @@ tasks:
       - tests/platform
       - deploy/compose
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/platform/test_investigation.py
+      - tests/platform/test_investigation_budget.py
+      - tests/platform/test_operations_summary.py
+      - tests/platform/test_investigation_web.py
+      - tests/platform/test_operations_summary_web.py
+      - tests/platform/test_offline_milestone.py
+      - tests/platform/verify_offline_stack.py
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
