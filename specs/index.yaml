@@ -88,7 +88,7 @@ tasks:
       受控替身复核连接目标、认证字段、分页、证书、拒绝、重定向、脱敏和无换号重试。此任务不取外部业务数据。
   T-704:
     title: 只读同步、独立任务执行、进度和断点恢复
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-590, ACC-591, ACC-592]
     depends_on: [T-703, T-706]
     write_scope:
@@ -112,13 +112,16 @@ tasks:
       - tests/platform/test_sync_worker.py
       - tests/platform/test_sync_web.py
       - tests/platform/verify_sync_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 1791d1e。ACC-590 缺双重授权、伪冒和跨店拒绝，业务区工作进程复用应用配置，回放独立于 ERP。ACC-591~592 全新 PostgreSQL 执行 python tests/platform/verify_sync_stack.py --project m1verify704r --port 36424，两个进程抢占仅一页 50 单，暂停、重启续跑后合成 200 个不同订单，正常、退款、取消、异常、其他边界各 40。定时延迟退款后正常 39、退款 41。限流恢复、字段改名和数量变更停在 50，三次完成各一条站内通知，检查点撤权停止。进程就绪后正常退出，非空备份回切到 99 条后续跑无重计。Edge 断外网实测提交、进度与任务中心。仅合成覆盖，现有早期实例缺双重授权映射，外部只读抽样与完整账期实取均未验证。
+      python -m pytest -q tests/data tests/platform 首轮 501 项通过，独立复核补验在途暂停同时来源 403 原可恢复，修复 65b77b9 后增量内核 21 项、配置与恢复 32 项、集成同步 48 项通过。独立树 WhiteNoise 未构建提示在主树构建后消失。Django 检查与迁移检查、npm run build 通过，主包体积提示 1026.13 kB。
     verify: |-
       python -m pytest -q tests/data tests/platform
       npm --prefix apps/platform/web run build
       独立进程回放重复页、并发领取、延迟退款、字段变化、限流、中断恢复和撤权。区分替身、授权抽样和完整账期证据。
   T-705:
     title: 质量检查、来源配置与冲突复核
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-593]
     depends_on: [T-704]
     write_scope:
