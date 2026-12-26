@@ -174,3 +174,37 @@ def test_excel_does_not_silently_truncate_or_drop_source_references():
     data["settlement"]["differences"][0]["refs"] = [99999]
     with pytest.raises(ValueError):
         export(data, status(False), fmt="csv", sheet="differences")
+
+
+def test_joined_event_history_continues_across_safe_cells_only_in_excel():
+    data, review = snapshot(edits={"S4": {"amount": "171"}}), status(False)
+    review["items"].append(dict(review["items"][0], ref=504))
+    event, = review["events"]
+    prefix = f'{event["time"]} · {event["actor"]} · {event["action"]} · '
+    # 让公式符号恰好落在首个续列开头，随后再跨过一个含代理对的边界。
+    first = "复" * (32766 - len(prefix)) + "=1"
+    reasons = [first, "😀" * 16383, "已核实最后一条"]
+    review["events"] = [dict(event, reason=reason) for reason in reasons]
+    expected = "\n".join(prefix + reason for reason in reasons)
+    csv_diff, other = records(data, review, "差异")
+    assert csv_diff["复核记录"] == expected and not other["复核记录"]
+    assert not any("续" in column for column in csv_diff)
+
+    sheet = load_workbook(io.BytesIO(export(data, review, fmt="xlsx")))["差异"]
+    headers, row, other_row = list(sheet.rows)
+    columns = [cell.value for cell in headers]
+    assert columns[-3:] == ["复核记录", "复核记录续1", "复核记录续2"]
+    assert [values[columns.index("差额")].value for values in (row, other_row)] == ["10.00", "1.00"]
+    assert not any(cell.value for cell in other_row[-3:])
+    parts = [cell.value for cell in row[-3:]]
+    assert all(len(part.encode("utf-16-le")) <= 65534 for part in parts)
+    assert parts[1].startswith("'=1")
+    assert all(cell.data_type == "s" and not cell.hyperlink for cell in row[-3:])
+    assert parts[0] + parts[1][1:] + parts[2] == expected
+
+
+def test_excel_checks_single_values_in_utf16_units():
+    data = snapshot()
+    data["profit"]["orders"][0]["sku"] = "😀" * 16384
+    with pytest.raises(ValueError):
+        export(data, status(False), fmt="xlsx")
