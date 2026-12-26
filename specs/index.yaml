@@ -99,6 +99,56 @@ tasks:
       python -m pytest -q
       npm --prefix apps/platform/web run build
       核验三类扫描入口、来源版本、成本冲突隔离与人工取证、更正后历史可读。完成 V1.2 离线回归。
+  T-801:
+    title: 固定账期快照并复用利润桥及结算匹配
+    status: TODO
+    accepts: [ACC-594, ACC-595]
+    depends_on: [T-103, T-104, T-105, T-705]
+    write_scope:
+      - apps/platform/periods
+      - apps/platform/backup
+      - apps/platform/config
+      - apps/platform/web
+      - apps/platform/README.md
+      - deploy/compose/Dockerfile
+      - tests/platform
+    questions: [Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q tests/finance tests/platform
+      账期 A 核对 T1 利润、四对匹配和差异。分别回放缺汇率、缺共同明细、跨期和并发更正。
+  T-802:
+    title: 锁期、双退款视图、差异复核与历史导出
+    status: TODO
+    accepts: [ACC-596, ACC-597, ACC-598]
+    depends_on: [T-801]
+    write_scope:
+      - apps/platform/periods
+      - apps/platform/backup
+      - apps/platform/config
+      - apps/platform/web
+      - apps/platform/README.md
+      - tests/platform
+    questions: [Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q tests/finance tests/platform
+      对照 T1 和 T2 跨重启导出，核对证据与人工关闭，验证未分配、重复退款、并发复核及越权。
+  T-803:
+    title: 证据调查、告警和 M1 断网联合验收
+    status: TODO
+    accepts: [ACC-599]
+    depends_on: [T-802]
+    write_scope:
+      - apps/platform/periods
+      - apps/platform/observability
+      - apps/platform/web
+      - apps/platform/README.md
+      - tests/platform
+      - deploy/compose
+    questions: [Q-038, Q-045, Q-049]
+    verify: |-
+      python -m pytest -q
+      npm --prefix apps/platform/web run build
+      从干净合成实例断网贯通，重启、双版本导出、恢复、核权。分别记录合成、ERP、实账和模型证据或缺口。
   T-101:
     title: 实现分币与展示舍入
     status: DONE
