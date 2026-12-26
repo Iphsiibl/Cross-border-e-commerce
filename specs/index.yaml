@@ -791,6 +791,7 @@ tasks:
       - apps/platform/requirements.lock.txt
       - apps/platform/requirements-dev.txt
       - apps/platform/requirements-dev.lock.txt
+      - deploy/compose/Dockerfile
       - tests/platform
     questions: [Q-013, Q-027, Q-038, Q-045, Q-049, Q-227, Q-230]
     verify: |-
