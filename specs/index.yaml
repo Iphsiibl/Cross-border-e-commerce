@@ -61,7 +61,7 @@ tasks:
       在隔离演示环境手录 O1 后导入样例 A，核对来源、并发重传、更正版本、回滚、预览失效与撤权。保留初版及更正版本用于财务快照。
   T-706:
     title: 核对 S-002 只读订单客户端契约与拒绝访问行为
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-600]
     depends_on: [T-603]
     write_scope:
@@ -70,6 +70,8 @@ tasks:
     questions: [Q-038, Q-045, Q-049]
     tests:
       - tests/supply/erp/test_readonly_client.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 d99cd4b。主树核对本机 S-002 文档摘要及 sales-orders 完整模式分页、Bearer 和店仓过滤契约。ACC-600 主树和独立树 python -m pytest -q tests/supply/erp 各 85 项通过。回环 HTTP 替身收到 403 后只请求一次，重定向、无效证书、跨仓、重复字段、异常数字及日期越界停止，不换号、无后续业务写入，无凭据或原始响应落入输出。缺时间留待质量检查，不作为完整覆盖。本任务未连接 ERP。
     verify: |-
       python -m pytest -q tests/supply/erp
       受控替身复核连接目标、认证字段、分页、证书、拒绝、重定向、脱敏和无换号重试。此任务不取外部业务数据。
