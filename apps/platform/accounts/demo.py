@@ -45,14 +45,25 @@ def issue_password(user: User) -> bool:
 def _provision(workspace: Workspace) -> None:
     """演示工作台首次启动建立受限账号。并发首访由账号唯一约束仲裁。"""
     existing = User.objects.filter(username=DEMO_USERNAME)
-    if existing.exists():
+    user = existing.first()
+    if user and (user.is_active or user.is_staff or user.is_superuser):
         return
     shop = Shop.objects.filter(workspace=workspace, code=settings.PLATFORM_DEMO_SHOP_CODE).first()
     if not shop:
         raise services.AccountNotProvisioned("缺少演示店铺。")
     try:
         with transaction.atomic():
-            user = User.objects.create_user(username=DEMO_USERNAME, password=None)
+            if user is None:
+                user = User.objects.create_user(username=DEMO_USERNAME, password=None)
+            else:
+                # 恢复到首次演示前会留下禁用的认证行。保留主键供副本回切，原子认领并废弃旧口令。
+                # 有档案的停用账号属于显式管理决定，不得重新启用。
+                orphan = existing.filter(pk=user.pk, is_active=False, is_staff=False, is_superuser=False)
+                orphan = orphan.exclude(pk__in=AccountProfile.objects.values("user_id"))
+                user.set_unusable_password()
+                if not orphan.update(is_active=True, password=user.password):
+                    return
+                user.is_active = True
             profile = AccountProfile.objects.create(
                 user=user, role=DEMO_ROLE, workspace=workspace, default_shop=shop
             )
