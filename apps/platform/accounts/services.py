@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field, replace
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from django.conf import settings
 from django.contrib.auth import authenticate
@@ -27,6 +29,7 @@ from django.db import IntegrityError, OperationalError, transaction
 from accounts.models import AccountProfile, DEMO_ROLE, DEMO_USERNAME, SetupState, WorkspaceMembership
 from workspaces.models import Shop, Workspace
 from workspaces.services import (
+    BUSINESS_KEYS,
     WorkspaceNotConfigured,
     create_workspace,
 )
@@ -34,6 +37,7 @@ from workspaces.services import (
 logger = logging.getLogger("platform")
 
 WORKSPACE_KINDS = ("demo", "business")
+WORKSPACE_VALUES_UNSET = object()
 
 # 越权拒绝的统一原因码：ACC-528、ACC-529、ACC-530、ACC-539 共用（Q-242）。
 WORKSPACE_SCOPE_DENIED_CODE = "workspace_scope_mismatch"
@@ -223,7 +227,31 @@ def _create_user(username: str, password: str) -> User:
     return user
 
 
-def create_first_admin(*, username: str, password: str, workspace_kind: str) -> SetupResult:
+def _setup_workspace_values(kind: str, raw: object) -> dict[str, str] | None:
+    """仅省略整份表单时读取环境配置。显式值不与环境或演示模板拼接。"""
+    if raw is WORKSPACE_VALUES_UNSET:
+        return None
+    if kind != "business" or not isinstance(raw, dict) or raw.keys() != set(BUSINESS_KEYS):
+        raise InvalidSetup(["仅业务工作区可提交完整的七项工作区配置。"])
+    values = {}
+    for key, value in raw.items():
+        field = Shop._meta.get_field("code") if key == "shop_code" else Workspace._meta.get_field(key)
+        if (not isinstance(value, str) or not value.isprintable() or not value.strip()
+                or len(value.strip()) > field.max_length):
+            raise InvalidSetup(["工作区配置须为非空文本，且不能超长或包含控制字符。"])
+        values[key] = value.strip()
+    if not re.fullmatch("[A-Z]{3}", values["currency"]):
+        raise InvalidSetup(["币种须为三个大写英文字母。"])
+    try:
+        ZoneInfo(values["timezone"])
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise InvalidSetup(["请填写有效的时区名称。"]) from None
+    return values
+
+
+def create_first_admin(
+    *, username: str, password: str, workspace_kind: str, workspace_values: object = WORKSPACE_VALUES_UNSET
+) -> SetupResult:
     """首次创建本地管理员，并按选择建立演示或业务工作区。
 
     已有本地管理员时抛出 AdminAlreadyExists；并发创建时数据库唯一闸门只允许一个事务成功。
@@ -234,6 +262,7 @@ def create_first_admin(*, username: str, password: str, workspace_kind: str) -> 
     if local_admin_exists():
         raise AdminAlreadyExists("已存在本地管理员，不能重复创建。")
     kind = _validate_workspace_kind(workspace_kind)
+    provided = _setup_workspace_values(kind, workspace_values)
     _validate_username(username)
     if not password:
         raise InvalidSetup(["口令不能为空。"])
@@ -242,7 +271,7 @@ def create_first_admin(*, username: str, password: str, workspace_kind: str) -> 
         with transaction.atomic():
             # 闸门先落库：唯一主键保证并发创建只有一个事务成功。
             SetupState.objects.create(pk=1)
-            workspace, shop = create_workspace(kind)
+            workspace, shop = create_workspace(kind, provided=provided, freeze_source_label=provided is not None)
             user = _create_user(username, password)
             profile = AccountProfile.objects.create(
                 user=user,
