@@ -62,6 +62,9 @@ def _probe():
             assert ads["state"]["proposals"][-1]["snapshot_id"] == message["keys"][2]
             assert not ads["links"]["inventory"]
             print("PASS 断网回切后保留选品历史和广告引用，库存权限仍已撤销")
+        if message["service"]:
+            from verify_care_stack import check_care
+            check_care(login)
         report = call(login("manager"), "operations/summary")[1]
         assert report["tasks"]["total"] == 1 and report["model"]["calls"] == 0
         return
@@ -109,21 +112,26 @@ def _probe():
         from verify_market_stack import exercise_market
         snapshot = call(login("finance"), f"periods/{keys[2]}?shop=US-01")[1]
         exercise_market(admin, login, snapshot)
+    if message["service"]:
+        from verify_care_stack import exercise_care
+        exercise_care(admin, login, combined=True)
     print(json.dumps(keys))
 
 
-def _scripts(*, operations=False):
+def _scripts(*, operations=False, service=False):
     # 仅向一次性容器的临时目录传输本次验证所需脚本，不共享宿主机目录。
     stream = io.BytesIO()
     with tarfile.open(fileobj=stream, mode="w") as bundle:
         extra = ("market", "supply") if operations else ()
+        if service:
+            extra += ("care",)
         for name in ("offline", "review", "period", "import", "record", "running", *extra):
             file = Path(__file__).with_name(f"verify_{name}_stack.py")
             bundle.add(file, arcname="m1/" + file.name, recursive=False)
     return stream.getvalue()
 
 
-def verify(*, operations=False):
+def verify(*, operations=False, service=False):
     project = "m1verifyoffline" + secrets.token_hex(8)
     check_project(project)
     root = Path(__file__).resolve().parents[2]
@@ -152,7 +160,7 @@ def verify(*, operations=False):
         print("PASS 五个服务只连接两个内部网络，无宿主机端口映射")
 
     app = project + "-app-1"
-    payload = dict(project=project, operations=operations,
+    payload = dict(project=project, operations=operations, service=service,
                    creds={n: dict(username=n, password="Tw!" + secrets.token_urlsafe(24))
                                            for n in ("manager", "viewer", "finance")})
 
@@ -170,11 +178,16 @@ def verify(*, operations=False):
     try:
         docker(*compose, "up", "-d", "--no-build", "--pull", "never", "--wait", capture=False)
         isolated()
-        docker("cp", "-", app + ":/tmp", data=_scripts(operations=operations))
+        docker("cp", "-", app + ":/tmp", data=_scripts(operations=operations, service=service))
         payload["keys"] = json.loads(phase()[-1])
         docker("restart", app)
         isolated()
         phase()
+        if service:
+            from verify_care_stack import PRIVATE
+            logs = subprocess.check_output(["docker", "logs", app], stderr=subprocess.STDOUT, env=env, timeout=30)
+            assert PRIVATE.encode() not in logs
+            print("PASS 维护回切后客服私有标记未进入应用日志，未实调模型或渠道")
     finally:
         docker(*compose, "down", "-v", capture=False)
 
@@ -184,6 +197,8 @@ if __name__ == "__main__":
         _probe()
     elif sys.argv[1:] == ["--operations"]:
         verify(operations=True)
+    elif sys.argv[1:] == ["--service"]:
+        verify(operations=True, service=True)
     elif len(sys.argv) == 1:
         verify()
     else:

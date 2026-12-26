@@ -32,3 +32,5 @@ def test_operations_offline_only_stages_accepted_probes():
             return set(scripts.getnames())
 
     assert names(True) - names(False) == {"m1/verify_market_stack.py", "m1/verify_supply_stack.py"}
+    with tarfile.open(fileobj=io.BytesIO(_scripts(operations=True, service=True))) as bundle:
+        assert set(bundle.getnames()) - names(True) == {"m1/verify_care_stack.py"}

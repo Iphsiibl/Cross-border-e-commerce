@@ -38,6 +38,8 @@ COPY apps/platform/domains/ ./domains/
 COPY apps/platform/sourcing/ ./sourcing/
 COPY apps/platform/market/ ./market/
 COPY apps/platform/campaigns/ ./campaigns/
+COPY apps/platform/care/ ./care/
+COPY src/service/ ./src/service/
 COPY src/research/ ./src/research/
 COPY src/ads/ ./src/ads/
 COPY src/supply/ ./src/supply/

@@ -64,6 +64,7 @@ INSTALLED_APPS = [
     "sourcing",
     "market",
     "campaigns",
+    "care",
     "maintenance",
     "workspaces",
 ]

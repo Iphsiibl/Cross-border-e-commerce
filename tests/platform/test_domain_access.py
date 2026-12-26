@@ -104,12 +104,12 @@ def test_authorized_zero_minimum_quote_to_partial_receipt(manager):
 def test_pre_m2_layout_and_assignment_recovery(folder, manager, monkeypatch):
     from django.db import connection
     assert assign(manager, "peer", ["planner"]).status_code == 200
-    files = [t for t in connection.introspection.table_names() if not t.startswith(("domains_", "sourcing_", "market_", "campaigns_"))]
+    files = [t for t in connection.introspection.table_names() if not t.startswith(("domains_", "sourcing_", "market_", "campaigns_", "care_"))]
     with monkeypatch.context() as patch, transaction.atomic():
         patch.setattr(connection.introspection, "table_names", lambda *a, **kw: files)
         with pytest.raises(archive.BackupError):
             archive.create("before_upgrade")
-        MigrationRecorder.Migration.objects.filter(app__in=["domains", "sourcing", "market", "campaigns"]).delete()
+        MigrationRecorder.Migration.objects.filter(app__in=["domains", "sourcing", "market", "campaigns", "care"]).delete()
         old = archive.create("before_upgrade")
         transaction.set_rollback(True)
     assert archive.inspect(old["id"])["versions"]["app"] == "V1.3/T-802"

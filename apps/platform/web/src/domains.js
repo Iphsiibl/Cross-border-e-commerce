@@ -1,5 +1,6 @@
 export async function transact(view, api, domain, action, data, key = crypto.randomUUID()) {
   if (!view.book || view.busy) return
+  if (domain === 'care') delete view.book.private
   const { shop, revision } = view.book
   view.busy = true
   view.error = ''

@@ -10,7 +10,8 @@ SUPPLY = {"planner": "计划员", "buyer": "采购员", "manager": "采购经理
           "controller": "财务审批", "director": "负责人", "stock_reader": "库存查阅"}
 MARKET = {"operator": "运营"}
 CAMPAIGNS = {**MARKET, "ads_lead": "广告负责人"}
-ROLES = {**SUPPLY, **CAMPAIGNS}
+CARE = {"service": "客服", "knowledge": "知识维护", "safety": "安全负责人", "care_admin": "客服管理员"}
+ROLES = {**SUPPLY, **CAMPAIGNS, **CARE}
 WAREHOUSES = ["CN", "OVERSEAS", "FBA"]
 
 
@@ -27,13 +28,21 @@ def latest(shop):
     return {row.member_id: row for row in rows}
 
 
+def care_roles(workspace, shop, member):
+    if (workspace.kind != Workspace.Kind.DEMO or workspace.code != "DEMO"
+            or shop.code != "US-01" or shop.site != "US"):
+        return []
+    return [r for r in CARE if r != "care_admin" or "admin" in member.roles]
+
+
 def active(scope, shop, row):
     if row is None or row.member_revision != scope.membership.revision:
         return []
     roles = list(row.roles)
     if set(roles).intersection(SUPPLY) and (row.warehouses != WAREHOUSES or not covered(scope, shop)):
         roles = [r for r in roles if r not in SUPPLY]
-    return roles
+    available = care_roles(scope.workspace, shop, scope.membership)
+    return [r for r in roles if r not in CARE or r in available]
 
 
 def roster(scope, shop):
@@ -66,9 +75,10 @@ def options(scope):
             last = Assignment.objects.filter(shop=shop, member=member).order_by("-revision").first()
             valid = last and last.member_revision == member.revision
             rows.append(dict(username=member.account.user.username, shop=shop.code,
+                             care=care_roles(scope.workspace, shop, member),
                              revision=last.revision if last else 0, roles=last.roles if valid else [],
                              warehouses=last.warehouses if valid else [], stale=bool(last and not valid)))
-    return dict(options=ROLES, warehouses=WAREHOUSES, supply=list(SUPPLY), members=rows)
+    return dict(options=ROLES, warehouses=WAREHOUSES, supply=list(SUPPLY), care=list(CARE), members=rows)
 
 
 def assign(scope, data):
@@ -90,7 +100,7 @@ def assign(scope, data):
     if not target or target.pk == scope.membership.pk or target.role == DEMO_ROLE:
         raise PermissionError
     shop = target.shops.filter(workspace=scope.workspace, code=data["shop"]).first()
-    if not shop:
+    if not shop or not set(roles).intersection(CARE).issubset(care_roles(scope.workspace, shop, target)):
         raise PermissionError
     previous = Assignment.objects.filter(shop=shop, member=target).order_by("-revision").first()
     if (previous.revision if previous else 0) != data["revision"]:

@@ -96,6 +96,13 @@ def _supports_research(shop):
     return shop.site == "US" and shop.currency == "USD"
 
 
+def _urgent(**scope):
+    from care.models import CareBook
+    states = CareBook.objects.filter(**scope).values_list("state", flat=True)
+    return sum(1 for state in states for t in state.get("tickets", [])
+               if t.get("urgent") and t.get("safety_status") == "pending")
+
+
 @require_GET
 @endpoint
 def links(request, data):
@@ -112,7 +119,9 @@ def links(request, data):
         options["market"] = "选品评审"
     if roles.intersection(access.CAMPAIGNS):
         options["campaigns"] = "广告经营"
-    return json_response({"links": options})
+    if roles.intersection(access.CARE):
+        options["care"] = "模拟客服"
+    return json_response({"links": options, "urgent": _urgent(shop=shop) if "safety" in roles else 0})
 
 
 @require_GET
@@ -127,7 +136,8 @@ def notices(request, data):
     if not is_manager(scope):
         raise PermissionError
     states = ResearchBook.objects.filter(shop__workspace=scope.workspace).values_list("state", flat=True)
-    return json_response({"sources": sum(len(state.get("alerts", [])) for state in states)})
+    return json_response({"sources": sum(len(state.get("alerts", [])) for state in states),
+                          "urgent": _urgent(shop__workspace=scope.workspace)})
 
 
 def _domain(domain):
@@ -143,6 +153,10 @@ def _domain(domain):
         from campaigns.models import CampaignBook
         from campaigns import analysis
         return CampaignBook, access.CAMPAIGNS, (analysis,)
+    if domain == "care":
+        from care.models import CareBook
+        from care import privacy, replies, tickets
+        return CareBook, access.CARE, (replies, tickets, privacy)
     raise PermissionError
 
 
@@ -164,6 +178,10 @@ def _context(request, domain, code):
     if domain == "campaigns":
         from .references import campaign_links
         ctx["links"] = campaign_links(request, shop, granted)
+    if domain == "care":
+        from imports.samples import sample_file
+        ctx["orders"] = [dict(order=row["order_no"], sku=row["sku"], source="合成样例 A")
+                         for row in json.loads(sample_file("orders", "json")) if row["shop"] == shop.code]
     book = model.objects.filter(shop=shop).first() or model(shop=shop)
     return book, modules, ctx
 
@@ -188,11 +206,13 @@ def _apply(request, domain, data, book, modules, ctx, events):
     if data["revision"] != book.revision:
         raise access.Conflict
     context = dict(ctx, authorized=access.roster(request.platform_scope, book.shop))
-    module.apply(book.state, action, body, context)
+    result = module.apply(book.state, action, body, context)
     book.revision += 1
     book.save()
     Operation.objects.create(shop=book.shop, domain=domain, revision=book.revision, member=member,
                              actor=ctx["actor"], username=ctx["username"], key=key, action=action, digest=digest)
+    if domain == "care" and action == "inspect_care":
+        return result
 
 
 @require_http_methods(["GET", "POST"])
@@ -202,20 +222,30 @@ def business(request, data, domain):
         raise ValueError
     book, modules, ctx = _context(request, domain, data["shop"])
     events = Operation.objects.filter(shop=book.shop, domain=domain)
+    private = None
     if request.method == "POST":
-        _apply(request, domain, data, book, modules, ctx, events)
+        private = _apply(request, domain, data, book, modules, ctx, events)
     history = events.filter(revision__lte=book.revision).order_by("-revision").values(
         "actor", "username", "action", "time", "revision")
     sample = {}
     if ctx["demo"]:
         for module in modules:
             sample.update(module.sample())
-    return json_response(dict(ctx, revision=book.revision, state=book.state, sample=sample, events=list(history)))
+    state = book.state
+    if domain == "care":
+        state = {}
+        for module in modules:
+            state.update(module.visible(book.state, ctx))
+        if private is not None:
+            ctx["private"] = private
+    return json_response(dict(ctx, revision=book.revision, state=state, sample=sample, events=list(history)))
 
 
 @require_GET
 @endpoint
 def download(request, data, domain):
+    if domain == "care":
+        raise PermissionError
     if set(data) != {"shop"} or domain != "supply":
         raise ValueError
     book, _, ctx = _context(request, domain, data["shop"])

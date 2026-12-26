@@ -7,10 +7,12 @@ import { transact } from '../domains'
 const props = defineProps({ shop: String, domain: String, quality: Boolean })
 defineEmits(['close'])
 const pages = {
+  care: defineAsyncComponent(() => import('./CareView.vue')),
   supply: defineAsyncComponent(() => import('./SupplyView.vue')),
   market: defineAsyncComponent(() => import('./MarketView.vue')),
   campaigns: defineAsyncComponent(() => import('./CampaignView.vue')),
 }
+const CarePrivacy = defineAsyncComponent(() => import('./CarePrivacy.vue'))
 const view = reactive({ book: null, busy: false, error: '' })
 
 async function refresh() {
@@ -45,6 +47,8 @@ onMounted(refresh)
     <el-alert v-if="view.error" type="error" :title="view.error" :closable="false" />
     <component v-if="view.book" :is="pages[domain]" :book="view.book" :busy="view.busy"
       v-bind="domain === 'market' ? { quality } : {}" @act="act" />
+    <CarePrivacy v-if="domain === 'care' && view.book?.roles.includes('care_admin')"
+      :book="view.book" :busy="view.busy" @act="act" @dismiss="delete view.book.private" />
     <details v-if="view.book" class="surface">
       <summary>操作记录 · {{ view.book.revision }}</summary>
       <p v-for="row in view.book.events" :key="row.revision">

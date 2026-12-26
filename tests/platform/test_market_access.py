@@ -77,12 +77,12 @@ def test_actionable_public_error_does_not_echo_private_input(manager, writer):
 
 
 def test_supply_version_before_upgrade(folder, monkeypatch):
-    files = [t for t in connection.introspection.table_names() if not t.startswith(("market_", "campaigns_"))]
+    files = [t for t in connection.introspection.table_names() if not t.startswith(("market_", "campaigns_", "care_"))]
     with monkeypatch.context() as patch, transaction.atomic():
         patch.setattr(connection.introspection, "table_names", lambda *a, **kw: files)
         with pytest.raises(archive.BackupError):
             archive.create("before_upgrade")
-        MigrationRecorder.Migration.objects.filter(app__in=["market", "campaigns"]).delete()
+        MigrationRecorder.Migration.objects.filter(app__in=["market", "campaigns", "care"]).delete()
         saved = archive.create("before_upgrade")
         transaction.set_rollback(True)
     assert archive.inspect(saved["id"])["versions"]["app"] == "V1.4/T-911"

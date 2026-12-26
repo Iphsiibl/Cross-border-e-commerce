@@ -33,6 +33,8 @@ from domains.models import Assignment, Operation
 from sourcing.models import SupplyBook
 from market.models import ResearchBook
 from campaigns.models import CampaignBook
+from care.models import CareBook
+from care.privacy import for_backup
 from records.models import Record, RecordEvent
 from syncjobs.models import Job, JobEvent, SyncOrder
 from workbench.models import Notification, ScopeEvent
@@ -80,6 +82,7 @@ _TABLES = {
     SupplyBook: "id shop_id revision state",
     ResearchBook: "id shop_id revision state",
     CampaignBook: "id shop_id revision state",
+    CareBook: "id shop_id revision state",
 }
 _IMPORTS = {model._meta.db_table for model in (Batch, Entry, ImportEvent)}
 _JOBS = {model._meta.db_table for model in (Job, SyncOrder, JobEvent)}
@@ -88,6 +91,7 @@ _PERIODS = {Snapshot._meta.db_table}
 _REVIEW = {ReviewEvent._meta.db_table}
 _SUPPLY = {model._meta.db_table for model in (Assignment, Operation, SupplyBook)}
 _MARKET = {ResearchBook._meta.db_table, CampaignBook._meta.db_table}
+_CARE = {CareBook._meta.db_table}
 _USERS = "auth_user"
 _MAINTENANCE = "maintenance_maintenanceevent"
 _COLUMNS = {model._meta.db_table: fields.split() for model, fields in _TABLES.items()}
@@ -130,8 +134,12 @@ def _supply_version() -> dict[str, str]:
     return {"app": "V1.4/T-911", "database": _review_version()["database"] + ".domains-1.sourcing-1", "spec": "FR-098/1"}
 
 
-def versions() -> dict[str, str]:
+def _market_version() -> dict[str, str]:
     return {"app": "V1.5/T-921", "database": _supply_version()["database"] + ".market-1.campaigns-1", "spec": "FR-099/1"}
+
+
+def versions() -> dict[str, str]:
+    return {"app": "V1.6/T-931", "database": _market_version()["database"] + ".care-1", "spec": "FR-100/1"}
 
 
 # 只允许从完整的既有版本升级。检查旧文件时无需访问原库或迁移记录。
@@ -143,6 +151,7 @@ _EXTENSIONS = [
     ("review", _REVIEW, _period_version),
     ("domains", _SUPPLY, _review_version),
     ("market", _MARKET, _supply_version),
+    ("care", _CARE, _market_version),
 ]
 
 
@@ -211,6 +220,8 @@ def _rows(model) -> list[dict]:
     fields = _COLUMNS[model._meta.db_table]
     rows = list(model.objects.order_by("pk").values(*fields))
     for row in rows:
+        if model is CareBook:
+            row["state"] = for_backup(row["state"])
         for key, value in row.items():
             if isinstance(value, (date, datetime)):
                 row[key] = value.isoformat()

@@ -6,6 +6,7 @@
 !src/supply/**
 !src/research/**
 !src/ads/**
+!src/service/**
 **/.env
 **/.env.*
 **/__pycache__

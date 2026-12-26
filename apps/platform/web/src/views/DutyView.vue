@@ -13,6 +13,8 @@ const busy = ref(false)
 const error = ref('')
 const member = computed(() => options.value?.members[selected.value])
 const needsStock = computed(() => roles.value.some(r => options.value.supply.includes(r)))
+const available = computed(() => Object.fromEntries(Object.entries(options.value.options)
+  .filter(([role]) => !options.value.care.includes(role) || member.value.care.includes(role))))
 function select() {
   roles.value = [...(member.value?.roles || [])]
   warehouses.value = false
@@ -57,9 +59,10 @@ onMounted(() => load())
       </select>
       <fieldset v-if="member" :disabled="busy">
         <legend>岗位范围</legend>
-        <label v-for="(title, role) in options.options" :key="role">
+        <label v-for="(title, role) in available" :key="role">
           <input v-model="roles" type="checkbox" :value="role">{{ title }}
         </label>
+        <p v-if="member.care.length" class="muted">仅演示店铺可使用合成客服。抽查与规则管理须另授客服管理员岗位，仅对平台管理员可选。</p>
         <p v-if="needsStock">
           <label><input v-model="warehouses" type="checkbox">确认授权仓组 {{ options.warehouses.join(' / ') }}</label>
           <small>演练只支持 DEMO 的 US-01。业务区同时校验 ERP 与本机仓库授权。</small>
