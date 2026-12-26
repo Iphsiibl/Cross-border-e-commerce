@@ -7,6 +7,7 @@ from django.http import HttpRequest
 
 from accounts import services as accounts
 from accounts.models import WorkspaceMembership
+from observability import tracing
 from records.calculation import calculate
 from records.models import Record, RecordEvent
 from records.queries import scoped
@@ -116,30 +117,43 @@ def run(request: HttpRequest, data: dict, *, save: bool, previous_id: int | None
     action = "revise" if previous_id is not None else "save"
     shop = previous = None
     try:
-        with transaction.atomic():
-            operation = "save" if save else "calculate"
-            shop = authorize(request, data.get("shop"), operation)
-            scope = request.platform_scope
-            try:
-                accounts.require_action(scope.membership, operation)
-            except accounts.RoleNotPermitted as exc:
-                raise Rejected("role_not_permitted", "当前身份没有财务权限。", 403) from exc
-            if previous_id is not None:
-                previous = scoped(scope, shop).filter(pk=previous_id, source=scope.identity.source).first()
-                if previous is None:
-                    raise board.ScopeDenied
-            inputs = data.get("inputs")
-            validate(inputs, saving=save)
-            try:
-                result = calculate(inputs)
-            except (ValueError, ArithmeticError) as exc:
-                raise Rejected("invalid_input", "请核对编号、日期、金额和汇率字段。", 400) from exc
-            preview = present(result)
+        # 先退出业务事务，释放写锁后再处理追踪导出与降级提醒。
+        with tracing.Calculation(action if save else "preview") as trace, transaction.atomic():
+            with trace.step("authorize"):
+                operation = "save" if save else "calculate"
+                shop = authorize(request, data.get("shop"), operation)
+                scope = request.platform_scope
+                try:
+                    accounts.require_action(scope.membership, operation)
+                except accounts.RoleNotPermitted as exc:
+                    raise Rejected("role_not_permitted", "当前身份没有财务权限。", 403) from exc
+                if previous_id is not None:
+                    previous = scoped(scope, shop).filter(pk=previous_id, source=scope.identity.source).first()
+                    if previous is None:
+                        raise board.ScopeDenied
+                trace.scope = {"workspace_id": scope.workspace.pk, "shop_id": shop.pk,
+                               "actor_id": request.user.pk, "member_id": scope.membership.pk}
+            with trace.step("validate"):
+                inputs = data.get("inputs")
+                validate(inputs, saving=save)
+            with trace.step("calculate") as step:
+                try:
+                    result = calculate(inputs)
+                except (ValueError, ArithmeticError) as exc:
+                    raise Rejected("invalid_input", "请核对编号、日期、金额和汇率字段。", 400) from exc
+                if result["record_status"] == Record.Status.INCOMPLETE:
+                    step.failed = True
+                    trace.code = "missing_rate" if "汇率来源" in result["missing"] else "failed"
+            with trace.step("present"):
+                preview = present(result)
             if not save:
                 return preview, 200
-            row, created = persist(scope, shop, inputs, result, previous)
+            with trace.step("persist"):
+                row, created = persist(scope, shop, inputs, result, previous)
             if created:
-                audit(scope, shop, action, "已修订" if previous_id else "已保存", row)
+                with trace.step("audit"):
+                    audit(scope, shop, action, "已修订" if previous_id else "已保存", row)
+            trace.record_id = str(row.pk)
             return row, 201 if created else 200
     except (Rejected, DatabaseError) as exc:
         if save and shop is not None:
