@@ -720,7 +720,7 @@ tasks:
       2026-12-26 T-601 候选 56a5a75 在隔离合成环境实跑通过 ACC-520～526 全部 7 项，产品代码零改动；以 --no-ff 合入本地 main，合并提交 6521810。项目方授权由协调者直接复核结案，用户到 M1 完成后统一复核。
       ACC-520 Docker Compose 一键启动后健康检查通过，宿主机端口只发布到 127.0.0.1，外部地址连接被拒、外部 Host 头返回 400；首次创建管理员后登录，页面标明身份、工作区、店铺与来源。ACC-521 同名并发创建只成功一次（201／409），败方口令被拒，异名并发创建均 409，重复创建后原口令仍可登录。ACC-522 错口令与未登录均 401，响应不含业务取值，日志无口令与摘要泄漏。ACC-523 退出后旧会话 401、原口令重登 200。ACC-524 重启后已退出会话仍 401、原账号重登 200。ACC-525 zh-CN、en-US、de-DE 响应一致。ACC-526 --internal 无出口网络下全流程通过，页面请求全为回环、无外部静态资源；静态检查经变异验证有效。
       验证：python -m pytest -q tests/platform 141 项、python -m pytest -q 全仓 3737 项通过、1 项跳过（主目录未构建前端时构建产物断言），python scripts/plan.py check 通过。接口层证据 tests/platform/verify_running_stack.py（演示 29／29、断网 26／26、显式业务配置 21／21），页面级证据为无头浏览器端到端 16／16。
-      未验项与观察：真实模型调用按口径关闭；Q-228 未退出会话在重启后仍有效，只作观察不作门槛。项目方本人目视确认按 2026-12-26 决定跳过，改为自动化端到端证据。
+      未验项与观察：真实模型调用按口径关闭；Q-228 未退出会话在重启后仍有效，只作观察不作门槛。项目方本人目视确认按 2026-12-26 决定跳过，改为自动化端到端证据。 后续说明（2026-12-26）：项目负责人随后确认 Q-228 要求重启后全部活动会话失效。本行之前测试记录原样保留，不能作为新要求已覆盖的证据；新规则由 T-608 单独验收。
     tests:
       - tests/platform/test_acc520_first_admin_login.py
       - tests/platform/test_acc521_same_username.py
@@ -816,7 +816,7 @@ tasks:
       M1 口径定稿（2026-12-26）：按 docs/development/workflow.md 第 41 行逐项判断影响并引用——Q-227 只约束首个管理员的默认店仓授权范围，不改变本任务的角色判定、停用、撤销与授权审计方向；Q-230 只约束第二个工作区的建立与管理员成员关系，不改变跨工作区拒绝方向与本任务的授权判定。两条均已确认并写入 FR-088 与 FR-089 的规则与验收条件，本任务的 questions 字段保留 Q-227、Q-230 的历史编号引用，门禁按问题状态解除、不做批量移除（Q-227、Q-230）。
   T-604:
     title: 交付工作台入口与演示身份切换
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-544, ACC-545, ACC-546, ACC-547, ACC-548, ACC-549, ACC-550, ACC-551]
     depends_on: [T-603]
     write_scope:
@@ -831,16 +831,40 @@ tasks:
       - apps/platform/requirements-dev.lock.txt
       - tests/platform
     questions: [Q-013, Q-027, Q-038, Q-045, Q-232, Q-234, Q-235, Q-236]
+    tests:
+      - tests/platform/test_demo_identity.py
+      - tests/platform/test_demo_workbench_scope.py
+      - tests/platform/test_workbench.py
+      - tests/platform/test_workbench_web.py
+      - tests/platform/test_account_grants.py
+      - tests/platform/test_acc533_session_boundary.py
+      - tests/platform/verify_running_stack.py
+    evidence: >-
+      2026-12-26 集成提交 4d10306 合入协调树 dcf9353。隔离 Docker Compose 基础平台实机脚本 29/29 检查通过；T-604 的工作台、演示身份与前端行为由平台测试覆盖；python -m pytest -q 全仓 3821 passed；npm run build 通过。Vite 提示主 JS chunk 为 1005.48 kB，超过 500 kB 建议阈值。ACC-524 新增的「重启后全部活动会话失效」由后续 T-608 单独覆盖，T-601 既有证据不外推。
     verify: |-
       python -m pytest -q tests/platform
       python -m pytest -q
       完成标准：全部关联 ACC 通过。无已保存记录的演示工作区中，最近复算与待补数据区显示明确空状态与手工录入入口，演示区可载入合成样例但不生成记录；切换范围后旧详情、旧列表与旧汇总数立即清除，旧范围直链被服务端拒绝且不返回内容与汇总数；失败原因区只显示可读原因，无失败时显示空状态；本地通知只在本机呈现，不调用外部通道，未读不算送达，可定位到记录；演示区提供内置受限测试身份，账号标识与真实管理员账号不同、凭据不共享，越出演示范围访问被拒；切换身份后服务端会话与审计仍记录实际操作者、切换前当前角色与切换动作，产生的记录标注演示来源；平台不提供把演示身份操作转为真实审批的入口或状态；并发切换身份不互相覆盖会话，客户端自报角色或工作区编号不生效。断网复跑全流程并确认无外部请求。共享串行点：本任务在 T-603 之上交付工作台模块、迁移序列、依赖清单与锁文件、settings 与 urls 接线，T-605 继承后如需变更先向协调者登记。全仓回归通过，V1.0 既有 FR、ACC、测试与证据未被改动。
       M1 口径定稿（2026-12-26）：工作台两个列表按保存时间倒序取最近固定条数，「待补数据」只含已保存且存在缺项的记录，失败记录不并入两个列表（Q-234）；本地通知由复算记录状态变化产生并持久化，未读与已读状态单独记录、重启后保留（Q-235）；演示测试身份用固定内置标识加首次启动随机生成口令并打印到本机控制台（Q-236）；本地口令强度沿用 Django 模板 4 个校验器（Q-232）；两个窗口指两个独立登录会话（Q-252）。
+  T-608:
+    title: 服务重启后使全部活动会话失效
+    status: TODO
+    accepts: [ACC-524]
+    depends_on: [T-604]
+    write_scope:
+      - apps/platform/accounts
+      - apps/platform/config
+      - tests/platform
+    questions: [Q-228]
+    verify: |-
+      python -m pytest -q tests/platform/test_acc524_restart.py
+      python -m pytest -q tests/platform
+      完成标准：服务重启前仍活动的所有会话标识在重启后访问受保护入口均被拒绝，客户端须重新登录；原账号使用原口令重新登录成功；重启前已退出的会话仍被拒绝。保留 T-601 原有验收证据并为本次新增规则单独记录结果。全仓回归通过。
   T-605:
     title: 交付单笔利润桥手录、保存、修订、审计与重启后查询
     status: TODO
     accepts: [ACC-552, ACC-553, ACC-554, ACC-555, ACC-556, ACC-557, ACC-558, ACC-559, ACC-560, ACC-561]
-    depends_on: [T-603, T-604]
+    depends_on: [T-603, T-604, T-608]
     write_scope:
       - apps/platform/accounts
       - apps/platform/audit

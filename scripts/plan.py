@@ -86,10 +86,12 @@ def read_specs(folder):
 
 def read_questions():
     questions = {}
-    lines = (REQ / "open-questions.md").read_text(encoding="utf-8-sig").splitlines()
-    second = REQ / "open-questions-02.md"
-    if second.exists():
-        lines.extend(second.read_text(encoding="utf-8-sig").splitlines())
+    tables = [REQ / "open-questions.md", REQ / "open-questions-02.md"]
+    tables.extend(sorted(REQ.glob("open-questions-v1.[1-6].md")))
+    lines = []
+    for table in tables:
+        if table.exists():
+            lines.extend(table.read_text(encoding="utf-8-sig").splitlines())
     for line in lines:
         if not re.match(r"^\s*\|\s*Q", line):
             continue

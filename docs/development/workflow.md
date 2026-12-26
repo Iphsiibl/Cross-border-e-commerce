@@ -8,9 +8,10 @@
 
 ### 开放问题换表
 
-1. [第一张表](../requirements/open-questions.md)仍有待确认问题时继续使用它。全部问题已解决且逐条登记确认依据后，等下一条新问题出现时再创建 `docs/requirements/open-questions-02.md`，第一条新问题直接写入新表。
-2. 新表沿用首表标题、填写说明、「逐项审核」七列表头及「处理方式」。保留首表原路径，不复制历史记录和审核意见。编号从两表已有最大 Q 编号加一，至少三位，跨表唯一。此后新增问题只进第二张表。
-3. 用 `python scripts/plan.py plan` 定位待确认项，按任务编号运行 `show`，仅按需要检索对应 Q 行及其依据。脚本跨表校验任务引用和阻塞状态。
+1. 第一张表 [open-questions.md](../requirements/open-questions.md) 保留 Q-001～Q-207 历史记录。第二张表 [open-questions-02.md](../requirements/open-questions-02.md) 保留 Q-208 起的历史入口与归档。V1.1～V1.6 的现行问题分别写入 [V1.1](../requirements/open-questions-v1.1.md)、[V1.2](../requirements/open-questions-v1.2.md)、[V1.3](../requirements/open-questions-v1.3.md)、[V1.4](../requirements/open-questions-v1.4.md)、[V1.5](../requirements/open-questions-v1.5.md)、[V1.6](../requirements/open-questions-v1.6.md) 对应问题表。
+2. 每个问题占一条完整 Markdown 表格行，沿用七列结构；单元格内容不得换成多条物理行，可用 `<br>` 分段。编号在全部问题表中全局唯一，至少三位且不得复用。已确认项保留问句与确认依据，结论同步至正式规格、验收条件和相关任务，不覆盖既有验收证据。
+3. 新增或复核问题时运行 `python scripts/plan.py plan`，按任务编号运行 `show`，仅读取相关问题与依据。脚本读取全部问题表并校验编号重复、任务引用和阻塞状态。未决项只阻塞明确受影响的行为；缺少业务材料或决策人取舍时保持待确认，并记录不阻塞范围，不自行推断。
+4. 对话中形成的持久决定只记录正式结论、确认人、日期和依据，并同步 `AGENTS.md` 与本流程中可复用的规则。不要复制完整会话、另建会话纪要或第二份进度表。
 
 ### 记录规格
 
@@ -83,3 +84,12 @@ python scripts/plan.py plan
 - 日常按变更影响选择测试，覆盖修改的业务行为、上游契约及下游调用方。记录命令、结果及未覆盖范围。真实模型默认关闭，使用脱敏录制回放和人工构造的缺字段、错误引用、超时、限流与越权案例。没有录制时标明合成，回放缺失时不得自动联网。
 - 每版末跑全量离线回归。只在此时独立执行精选模型实调，先核验授权、脱敏白名单、场景、调用数和费用上限。记录供应商、模型与提示版本、耗时、费用和失败。到限停止，不允许实调触发真实业务写入。
 - 按验收项分别列出功能结果、模拟结果与真实联调结果，标明环境、证据和未验原因。无密钥、资质或预算时真实联调记未验证。模拟通过仅满足明确允许模拟的验收条件。发布前复核业务签认、部署、文档、备份恢复及未启用通道。
+
+### S-002 模拟 ERP 只读联调
+
+项目方已授权 M1 在[数据接入任务](../requirements/roadmap/V1.2-data.md)需要取数时使用本机凭据。仅访问 `https://47.107.76.124/lingxing-erp/`，按任务限定工作区、店仓、日期与字段。管理员账号仅用于鉴权，不扩大业务权限，不执行 ERP 业务写入。离线验收不联网。
+
+1. 首次接入前按[技术方案](../architecture/overview.md#权限验证分工)通过客户端拒绝访问测试。核对主工作树本地的 `docs/requirements/private/ERP-OpenAPI.yaml`，不要将私有原件复制到开发工作树。
+2. 在本机当前 Windows 用户下用 PowerShell 读取 `$erp = Import-Clixml -LiteralPath "$env:LOCALAPPDATA\CrossBorderEcommerce\S002.clixml"`。其中 `appId`（账号）和 `appSecret`（口令）均为加密保存的 `SecureString`，只在请求进程内解密。禁止将凭据、令牌或原始响应写入仓库、日志、提示词或验收记录。
+3. 相对上述基址调用 `POST api/auth-server/oauth/access-token`，在 JSON 请求体传入这两个字段。校验 HTTPS 证书，禁止跟随重定向转发凭据。成功后取 `data.access_token`，对支持 Bearer 的只读接口使用 `Authorization: Bearer <token>`，不把令牌放入 URL。
+4. 凭据不可用、证书校验失败、鉴权失败或收到 403 时停止该次取数，不换号重试。记录脱敏原因和未验证范围，按[降级规则](../requirements/roadmap/data-fallback.md)继续本地验证。联调成功时记录取数时间、范围、条数及脱敏核对结果。
