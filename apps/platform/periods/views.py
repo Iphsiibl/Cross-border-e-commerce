@@ -2,7 +2,8 @@
 from functools import wraps
 
 from django.core.exceptions import RequestDataTooBig
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
+from django.http import HttpResponse
 from django.views.decorators.http import require_GET, require_http_methods
 
 from accounts.http import BadRequest, error_response, json_response, protected, read_payload
@@ -56,3 +57,38 @@ def detail(request, data, pk):
     if set(data) != {"shop"}:
         raise ValueError
     return json_response(services.payload(services.authorized_snapshot(request, data["shop"], pk)))
+
+
+@require_http_methods(["GET", "POST"])
+@endpoint
+def review(request, data, pk):
+    from .review import services as reviews
+
+    if request.method == "POST":
+        return json_response(reviews.change(request, pk, data))
+    if set(data) != {"shop"}:
+        raise ValueError
+    return json_response(reviews.overview(request, data["shop"], pk))
+
+
+@require_GET
+@endpoint
+def download(request, data, pk):
+    from .exports import export
+    from .review import services as reviews
+
+    fmt = data.get("fmt")
+    if set(data) != ({"shop", "fmt", "sheet"} if fmt == "csv" else {"shop", "fmt"}):
+        raise ValueError
+    with transaction.atomic():
+        snapshot = services.authorized_snapshot(request, data["shop"], pk, writing=True)
+        state = reviews.overview(request, data["shop"], pk, export=True)
+        report = services.payload(snapshot)
+    content = export(report, state, fmt=fmt, sheet=data.get("sheet"))
+    mime = ("text/csv; charset=utf-8" if fmt == "csv"
+            else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    name = f"period-{pk}-r{state['revision']}" + ("-" + data["sheet"] if fmt == "csv" else "")
+    response = HttpResponse(content, content_type=mime)
+    response["Content-Disposition"] = f'attachment; filename="{name}.{fmt}"'
+    response["Cache-Control"] = "private, no-store"
+    return response
