@@ -90,3 +90,23 @@ def test_backup_volume_is_independent_and_requires_explicit_opt_in():
     assert "backup-data:/var/lib/platform-backups" in app["volumes"]
     assert app["environment"]["PLATFORM_BACKUP_DIR"] == "${PLATFORM_BACKUP_DIR:-}"
     assert "safe_migrate" in (REPO_DIR / "apps/platform/entrypoint.py").read_text("utf8")
+
+
+def test_gate_precedes_session_and_authentication(settings):
+    assert settings.MIDDLEWARE[0] == "backup.gate.RestoreGate"
+
+
+@pytest.mark.django_db(transaction=True)
+def test_initial_upgrade_and_its_audit_commit_together(monkeypatch):
+    from django.contrib.auth.models import User
+    from maintenance import services
+    from maintenance.management.commands import safe_migrate as cmd
+
+    monkeypatch.setattr(cmd, "_pending", lambda: True)
+    monkeypatch.setattr(cmd, "_installed", lambda: True)
+    monkeypatch.setattr(cmd, "_prepare_upgrade", lambda: {"id": "test"})
+    monkeypatch.setattr(cmd, "call_command", lambda *a, **kw: User.objects.create(username="migration"))
+    monkeypatch.setattr(services, "record_backup", Mock(side_effect=OSError("audit")))
+    with pytest.raises((CommandError, OSError)):
+        cmd.Command().handle(verbosity=0)
+    assert not User.objects.filter(username="migration").exists()

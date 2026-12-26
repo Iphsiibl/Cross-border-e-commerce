@@ -2,7 +2,7 @@
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection
+from django.db import connection, transaction
 from django.db.migrations.executor import MigrationExecutor
 
 from backup.gate import maintenance_lock
@@ -43,7 +43,16 @@ class Command(BaseCommand):
                     item = _prepare_upgrade()
                 except Exception:
                     raise CommandError("升级前备份失败，已停止升级。请检查备份目录、密钥及磁盘空间。") from None
-            call_command("migrate", interactive=False, verbosity=options["verbosity"])
-            if item:
-                from maintenance.services import record_backup
-                record_backup(item, actor="system")
+            if not item:
+                call_command("migrate", interactive=False, verbosity=options["verbosity"])
+                return
+            from maintenance.services import record_backup
+
+            # 首次建维护表必须与登记副本同时提交，失败时允许下次启动重新演练。
+            try:
+                with connection.constraint_checks_disabled(), transaction.atomic():
+                    call_command("migrate", interactive=False, verbosity=options["verbosity"])
+                    record_backup(item, actor="system")
+                    connection.check_constraints()
+            except Exception:
+                raise CommandError("升级或备份登记失败，已停止。请核对原库和备份。") from None
