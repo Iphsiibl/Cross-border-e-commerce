@@ -37,6 +37,10 @@ def denied():
 
 
 def admin_only(view):
+    return require_GET(admin_access(view))
+
+
+def admin_access(view):
     @protected
     @wraps(view)
     def authorized(request, *args, **kwargs):
@@ -47,7 +51,6 @@ def admin_only(view):
             return denied()
         return view(request, *args, **kwargs)
 
-    @require_GET
     @wraps(view)
     def wrapper(request, *args, **kwargs):
         try:

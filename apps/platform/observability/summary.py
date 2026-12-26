@@ -10,7 +10,7 @@ from finance.precision import display_percent, ratio_percent
 from syncjobs import engine
 from syncjobs.models import JobEvent
 
-from . import budget, operations
+from . import budget, deepseek, operations
 
 
 _TIMEOUT_MS = 60_000
@@ -75,4 +75,7 @@ def summary(request):
     interfaces = _interfaces(request, alerts)
     operations.metrics(alerts)
     model = budget.summary(request.platform_scope.workspace.pk, alerts)
+    connection = deepseek.status()
+    if connection is not None:
+        model["deepseek"] = connection
     return json_response({"interfaces": interfaces, "tasks": tasks, "model": model, "alerts": alerts})

@@ -1,0 +1,12 @@
+# 显式加载的模型配置。仅 app 取得密钥，常规操作仍走离线规则。
+services:
+  app:
+    environment:
+      DEEPSEEK_API_BASE: ${DEEPSEEK_API_BASE:?请配置官方 API 地址}
+      LLM_MODEL: ${LLM_MODEL:?请配置模型名}
+    secrets:
+      - deepseek_api_key
+
+secrets:
+  deepseek_api_key:
+    environment: DEEPSEEK_API_KEY
