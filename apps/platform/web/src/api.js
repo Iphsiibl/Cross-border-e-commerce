@@ -41,6 +41,12 @@ export const api = {
   session: () => request('/api/session'),
   // 本工作区的读取面：店铺集合、账号集合与汇总数都按服务端会话的工作区过滤。
   // 页面不传工作区编号，也不提供切换到其他工作区的入口。
+  identities: () => request('/api/demo/identities'),
+  selectIdentity: username => request('/api/demo/identity', { method: 'POST', body: { username } }),
+  workbench: () => request('/api/workbench'),
+  selectShop: shop => request('/api/workbench/scope', { method: 'POST', body: { shop } }),
+  readNotification: id => request('/api/workbench/notifications/' + encodeURIComponent(id) + '/read',
+    { method: 'POST' }),
   shops: () => request('/api/shops'),
   accounts: (all = false) => request('/api/accounts' + (all ? '?include_disabled=1' : '')),
   grantOptions: () => request('/api/grant-options'),

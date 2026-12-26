@@ -45,11 +45,14 @@ onMounted(bootstrap)
 </script>
 
 <template>
-  <main class="page">
+  <main class="page" :class="{ 'workspace-page': view === 'workspace' }">
+    <div v-if="view === 'workspace'" class="product">跨境电商 Agent 平台</div>
+    <template v-else>
     <h1 class="page-title">跨境电商 Agent 平台</h1>
     <p class="page-hint">
       本机服务仅监听回环地址。站点、时区与币种取本机显式配置，不随浏览器语言或地区变化。
     </p>
+    </template>
     <el-alert v-if="view === 'loading'" type="info" :closable="false" title="正在读取本机状态……" />
     <SetupView v-else-if="view === 'setup'" @created="onCreated" />
     <LoginView v-else-if="view === 'login'" @logged-in="onLoggedIn" />
