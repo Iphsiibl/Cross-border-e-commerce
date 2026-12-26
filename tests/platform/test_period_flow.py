@@ -1,5 +1,7 @@
 """FR-097 从真实导入版本生成不可变账期快照。"""
 from concurrent.futures import ThreadPoolExecutor
+from base64 import b64decode, b64encode
+import json
 from datetime import timedelta
 import tempfile
 from threading import Barrier
@@ -83,6 +85,23 @@ def test_scope_time_and_version_authority(writer, manager):
     pk = post(writer, ROOT, **plan).json()["id"]
     assert signed_in("other").get(f"{ROOT}/{pk}", {"shop": "US-01"}).status_code == 403
     assert writer.get(f"{ROOT}/{pk}", {"shop": "US-02"}).status_code == 403
+
+
+def test_new_version_removing_a_row_from_the_period_does_not_resurrect_it(writer):
+    seed(writer)
+    before = post(writer, ROOT, **inputs(writer)).json()
+    moved = source("actual", "json")
+    item = json.loads(b64decode(moved["content"]))[2]
+    item.update(period="2026-12", settlement_period="2026-12")
+    moved.update(period="2026-12", content=b64encode(json.dumps([item]).encode()).decode())
+    token = post(writer, "/api/imports/preview", **moved).json()["token"]
+    assert post(writer, "/api/imports/confirm", **moved, reason="核实归属期", token=token).status_code == 201
+    current = inputs(writer)
+    assert current["version"] == 6
+    updated = post(writer, ROOT, **current).json()
+    assert len(updated["rows"]) == 18 and all(row["record_id"] != "S3" for row in updated["rows"])
+    assert updated["settlement"]["unmatched"]
+    assert before == detail(writer, before["id"])
 
 
 @pytest.mark.django_db(transaction=True)

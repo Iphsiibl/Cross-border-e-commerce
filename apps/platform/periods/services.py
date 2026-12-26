@@ -39,7 +39,11 @@ def payload(snapshot):
 def listing(request, data):
     shop = ledger._access(request, data["shop"], browse=True)
     period = _period(data)
-    versions = list(Batch.objects.filter(shop=shop, period=period).order_by("-version").values("version", "time"))
+    # 数据集版本属于店铺。更正行可能移出当前账期，仍须允许选择该次更正后的视图。
+    batches = Batch.objects.filter(shop=shop)
+    first = batches.filter(period=period).order_by("version").values_list("version", flat=True).first()
+    versions = (list(batches.filter(version__gte=first).order_by("-version").values("version", "time"))
+                if first else [])
     history = Snapshot.objects.filter(shop=shop, period=period).select_related("shop").defer(
         "rows", "issues", "profit", "settlement",
     ).order_by("-id")
@@ -79,7 +83,7 @@ def run(request, data):
     if timezone.is_naive(cutoff) or cutoff > timezone.now():
         raise ValueError
     cutoff = cutoff.astimezone(tz.utc)
-    batches = Batch.objects.filter(shop=shop, period=period, version__lte=version)
+    batches = Batch.objects.filter(shop=shop, version__lte=version)
     if not batches.filter(version=version).exists() or batches.filter(time__gt=cutoff).exists():
         raise ledger.ImportFailure("period_stale", "版本尚未导入或晚于所选截点，请刷新范围。", 409)
     identity = dict(shop=shop, period=period, version=version, cutoff=cutoff, currency=shop.currency,
