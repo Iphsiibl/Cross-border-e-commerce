@@ -114,7 +114,8 @@ async function showHistory(row) {
     </el-table-column>
     <el-table-column label="操作" width="164">
       <template #default="{ row }">
-        <el-button link type="primary" :disabled="busy || !row.enabled" @click="edit(row)">授权</el-button>
+        <el-button v-if="!row.builtin" link type="primary" :disabled="busy || !row.enabled" @click="edit(row)">授权</el-button>
+        <span v-else>内置身份</span>
         <el-button link type="primary" @click="showHistory(row)">审计</el-button>
         <el-button link type="danger" :disabled="busy || !row.enabled || row.username === identity.username"
           @click="disable(row)">停用</el-button>

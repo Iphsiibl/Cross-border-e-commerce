@@ -128,3 +128,9 @@ def test_544_546_workbench_sections_and_action():
     page = (WEB / "views/WorkspaceView.vue").read_text(encoding="utf-8")
     for label in ("最近复算", "待补数据", "失败原因", "本地通知", "手工录入", "暂无失败记录"):
         assert label in page
+
+
+def test_548_builtin_role_has_no_grant_editor():
+    page = (WEB / "views/AccountManager.vue").read_text(encoding="utf-8")
+    grant_button = next(line for line in page.splitlines() if '@click="edit(row)"' in line)
+    assert 'v-if="!row.builtin"' in grant_button

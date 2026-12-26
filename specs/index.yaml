@@ -820,6 +820,7 @@ tasks:
     accepts: [ACC-544, ACC-545, ACC-546, ACC-547, ACC-548, ACC-549, ACC-550, ACC-551]
     depends_on: [T-603]
     write_scope:
+      - apps/platform/README.md
       - apps/platform/accounts
       - apps/platform/config
       - apps/platform/web
@@ -852,6 +853,8 @@ tasks:
     accepts: [ACC-524]
     depends_on: [T-604]
     write_scope:
+      - apps/platform/README.md
+      - apps/platform/entrypoint.py
       - apps/platform/accounts
       - apps/platform/config
       - tests/platform
@@ -866,6 +869,8 @@ tasks:
     accepts: [ACC-552, ACC-553, ACC-554, ACC-555, ACC-556, ACC-557, ACC-558, ACC-559, ACC-560, ACC-561]
     depends_on: [T-603, T-604, T-608]
     write_scope:
+      - apps/platform/README.md
+      - deploy/compose/Dockerfile
       - apps/platform/accounts
       - apps/platform/audit
       - apps/platform/config
