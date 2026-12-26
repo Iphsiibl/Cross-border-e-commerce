@@ -1,13 +1,18 @@
-"""本地身份服务：首次创建管理员、登录会话与身份解析。
+"""本地身份服务：首次创建管理员、登录会话、身份解析与工作区作用域。
 
 约束：
 - 身份只来自服务端会话；本模块不读取请求参数里的角色、工作区或店铺。
-- 口令交 Django 成熟认证组件处理：默认哈希器存储不可逆摘要，明文不落库、不写日志、不出现在响应。
+- 工作区作用域只按服务端会话与账号的工作区成员关系判定；请求参数、URL 路径、
+  请求头与请求体里自报的工作区编号不得用来获得权限（Q-013、Q-242）。
+- 口令交 Django 成熟认证组件处理：默认哈希器存储不可逆摘要，明文不落库、不写日志、
+  不出现在响应。
 - 已有本地管理员时再次创建被拒绝；并发创建只允许一个事务成功。
 """
 
 from __future__ import annotations
 
+import json
+import logging
 from dataclasses import dataclass, field
 
 from django.contrib.auth import authenticate
@@ -18,11 +23,27 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, OperationalError, transaction
 
-from accounts.models import AccountProfile, SetupState
+from accounts.models import AccountProfile, SetupState, WorkspaceMembership
 from workspaces.models import Shop, Workspace
-from workspaces.services import WorkspaceNotConfigured, create_workspace
+from workspaces.services import (
+    WorkspaceNotConfigured,
+    create_workspace,
+    shop_in_workspace,
+)
+
+logger = logging.getLogger("platform")
 
 WORKSPACE_KINDS = ("demo", "business")
+
+# 越权拒绝的统一原因码：ACC-528、ACC-529、ACC-530、ACC-539 共用（Q-242）。
+WORKSPACE_SCOPE_DENIED_CODE = "workspace_scope_mismatch"
+SCOPE_DENIED_DETAIL = (
+    "当前会话绑定的工作区与请求指定的工作区不一致（工作区范围不匹配），已拒绝访问。"
+)
+
+# 请求里可能携带工作区编号的位置：查询参数、URL 路径、请求头与请求体。
+WORKSPACE_CODE_KEYS = ("workspace", "workspace_code", "workspace_id")
+WORKSPACE_CODE_HEADERS = ("HTTP_X_WORKSPACE", "HTTP_X_WORKSPACE_CODE", "HTTP_X_WORKSPACE_ID")
 
 
 class AdminAlreadyExists(Exception):
@@ -43,6 +64,26 @@ class InvalidCredentials(Exception):
 
 class AccountNotProvisioned(Exception):
     """账号没有绑定工作区记录。"""
+
+
+class WorkspaceScopeDenied(Exception):
+    """请求的工作区与当前会话的工作区范围不匹配。"""
+
+
+class RoleNotPermitted(Exception):
+    """当前角色无权执行该动作。"""
+
+
+class DuplicateAccount(Exception):
+    """账号标识重复或并发创建冲突。"""
+
+
+class DuplicateWorkspace(Exception):
+    """工作区编号或类型重复，或并发创建冲突。"""
+
+
+class IdentitySwitchNotAvailable(Exception):
+    """本版本不提供身份切换入口。"""
 
 
 @dataclass(frozen=True)
@@ -67,6 +108,21 @@ class Identity:
         }
 
 
+@dataclass(frozen=True)
+class Scope:
+    """一次请求的工作区作用域。"""
+
+    identity: Identity
+    workspace: Workspace
+    role: str
+    shop: Shop
+    membership: WorkspaceMembership
+
+    @property
+    def role_label(self) -> str:
+        return dict(AccountProfile.Role.choices).get(self.role, self.role)
+
+
 @dataclass
 class SetupResult:
     """首次创建的结果。"""
@@ -74,6 +130,47 @@ class SetupResult:
     identity: Identity
     workspace_kind: str
     errors: list[str] = field(default_factory=list)
+
+
+@dataclass
+class AccountResult:
+    """账号建立结果。"""
+
+    username: str
+    role: str
+    workspace: Workspace
+    shop: Shop
+    enabled: bool
+
+    def to_payload(self) -> dict:
+        return {
+            "username": self.username,
+            "role": self.role,
+            "role_label": dict(AccountProfile.Role.choices).get(self.role, self.role),
+            "workspace": self.workspace.to_payload(),
+            "shop": self.shop.to_payload(),
+            "enabled": self.enabled,
+        }
+
+
+@dataclass
+class WorkspaceCreation:
+    """工作区建立结果。"""
+
+    workspace: Workspace
+    shop: Shop
+    membership: WorkspaceMembership
+
+    def to_payload(self) -> dict:
+        return {
+            "workspace": self.workspace.to_payload(),
+            "shop": self.shop.to_payload(),
+            "membership": {
+                "workspace": self.workspace.code,
+                "role": self.membership.role,
+                "role_label": self.membership.role_label,
+            },
+        }
 
 
 def local_admin_exists() -> bool:
@@ -140,11 +237,17 @@ def create_first_admin(*, username: str, password: str, workspace_kind: str) -> 
             SetupState.objects.create(pk=1)
             workspace, shop = create_workspace(kind)
             user = _create_user(username, password)
-            AccountProfile.objects.create(
+            profile = AccountProfile.objects.create(
                 user=user,
                 role=AccountProfile.Role.ADMIN,
                 workspace=workspace,
                 default_shop=shop,
+            )
+            WorkspaceMembership.objects.create(
+                account=profile,
+                workspace=workspace,
+                role=AccountProfile.Role.ADMIN,
+                shop=shop,
             )
     except IntegrityError as exc:
         if local_admin_exists() or SetupState.objects.exists():
@@ -169,7 +272,7 @@ def identity_for(user: User) -> Identity:
         raise AccountNotProvisioned("该账号没有绑定工作区记录。") from exc
     workspace: Workspace = profile.workspace
     shop: Shop = profile.default_shop
-    source = workspace.source_label
+    source = workspace.resolved_source_label
     if not source:
         raise WorkspaceNotConfigured("工作区配置不完整，请检查本机配置后重试。")
     return Identity(
@@ -196,3 +299,186 @@ def login_with_password(request, *, username: str, password: str) -> Identity:
 def logout_session(request) -> None:
     """退出：服务端会话立即失效，原会话标识再次访问受保护入口会被拒绝。"""
     auth_logout(request)
+
+
+# --- 工作区作用域 ------------------------------------------------------------
+
+
+def requested_workspace_codes(request, path_code: str | None = None) -> list[str]:
+    """收集请求里显式写入的工作区编号。
+
+    覆盖查询参数、URL 路径、请求头与请求体四种载体；任何一种载体带出的
+    他人工作区编号都必须被拒绝。
+    """
+    codes: list[str] = []
+    if path_code:
+        codes.append(str(path_code).strip())
+    for key in WORKSPACE_CODE_KEYS:
+        value = request.GET.get(key)
+        if value:
+            codes.append(str(value).strip())
+    for header in WORKSPACE_CODE_HEADERS:
+        value = request.META.get(header)
+        if value:
+            codes.append(str(value).strip())
+    payload = _json_body(request)
+    if isinstance(payload, dict):
+        for key in WORKSPACE_CODE_KEYS:
+            value = payload.get(key)
+            if isinstance(value, str) and value.strip():
+                codes.append(value.strip())
+    return [code for code in codes if code]
+
+
+def _json_body(request) -> object:
+    """读取请求体的 JSON 对象。读不到或不是对象时返回 None。"""
+    raw = request.body
+    if not raw:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+
+def resolve_scope(user: User, *, requested_codes: list[str] | None = None) -> Scope:
+    """按服务端会话与工作区成员关系解析请求作用域。
+
+    显式指定的工作区编号必须是当前账号的有效成员工作区；不存在、已失效或
+    属于他人工作区时一律拒绝，不回退为全量读取。
+    """
+    profile = AccountProfile.objects.select_related("user", "workspace", "default_shop").get(user=user)
+    identity = identity_for(user)
+    memberships = list(
+        WorkspaceMembership.objects.filter(account=profile, is_active=True)
+        .select_related("workspace", "shop")
+        .order_by("workspace__code")
+    )
+    by_code = {item.workspace.code: item for item in memberships}
+
+    codes = [code for code in (requested_codes or []) if code]
+    membership: WorkspaceMembership | None = None
+    if codes:
+        for code in codes:
+            candidate = by_code.get(code)
+            if candidate is None or not candidate.workspace.is_active:
+                raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
+            if membership is None:
+                membership = candidate
+    else:
+        membership = by_code.get(identity.workspace["code"])
+        if membership is None or not membership.workspace.is_active:
+            raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
+
+    return Scope(
+        identity=identity,
+        workspace=membership.workspace,
+        role=membership.role,
+        shop=membership.shop,
+        membership=membership,
+    )
+
+
+def log_scope_denial(request, detail: str) -> None:
+    """记录越权拒绝。
+
+    日志只留操作者与入口路径，不记口令、口令摘要、会话凭据、内部堆栈与内部配置。
+    """
+    actor = getattr(request.user, "username", "")
+    logger.warning("workspace_scope_denied actor=%s path=%s reason=%s", actor, request.path, detail)
+
+
+# --- 第二个工作区与账号 ------------------------------------------------------
+
+
+def create_workspace_for_admin(scope: Scope, *, kind: str, provided: dict | None = None) -> WorkspaceCreation:
+    """管理员在已登录状态下建立第二个工作区，并成为该工作区的管理员成员。
+
+    取值只来自管理员显式提供的值与本机显式配置；同一类型或同一编号重复、
+    或并发创建时按唯一性拒绝，不覆盖原记录（Q-230、Q-231、Q-248）。
+    """
+    if scope.role != AccountProfile.Role.ADMIN:
+        raise RoleNotPermitted("只有管理员可以建立工作区。")
+    try:
+        with transaction.atomic():
+            workspace, shop = create_workspace(kind, provided=provided, freeze_source_label=True)
+            membership = WorkspaceMembership.objects.create(
+                account=scope.membership.account,
+                workspace=workspace,
+                role=AccountProfile.Role.ADMIN,
+                shop=shop,
+            )
+    except IntegrityError as exc:
+        raise DuplicateWorkspace("同一类型或同一编号的工作区已存在，未覆盖原记录。") from exc
+    except OperationalError as exc:
+        raise DuplicateWorkspace("并发创建工作区冲突，请重试。") from exc
+    return WorkspaceCreation(workspace=workspace, shop=shop, membership=membership)
+
+
+def create_account(
+    scope: Scope,
+    *,
+    username: str,
+    password: str,
+    role: str,
+    shop_code: str,
+) -> AccountResult:
+    """在作用域工作区内显式绑定角色与店铺建立账号。
+
+    账号标识在本机唯一；重复或并发创建时按唯一性拒绝，不产生重复账号。
+    """
+    if scope.role != AccountProfile.Role.ADMIN:
+        raise RoleNotPermitted("只有管理员可以建立账号。")
+    username = (username or "").strip()
+    _validate_username(username)
+    role = (role or "").strip().lower()
+    if role not in AccountProfile.Role.values:
+        raise InvalidSetup(["账号角色只能是管理员、财务或查看者。"])
+    shop = shop_in_workspace(scope.workspace, (shop_code or "").strip())
+    if shop is None:
+        raise InvalidSetup(["绑定的店铺不在本工作区内。"])
+
+    try:
+        with transaction.atomic():
+            user = _create_user(username, password)
+            profile = AccountProfile.objects.create(
+                user=user,
+                role=role,
+                workspace=scope.workspace,
+                default_shop=shop,
+            )
+            WorkspaceMembership.objects.create(
+                account=profile,
+                workspace=scope.workspace,
+                role=role,
+                shop=shop,
+            )
+    except IntegrityError as exc:
+        if User.objects.filter(username=username).exists():
+            raise DuplicateAccount("该账号标识已存在。") from exc
+        raise DuplicateAccount("账号创建冲突，未产生重复账号。") from exc
+    except OperationalError as exc:
+        raise DuplicateAccount("并发创建账号冲突，请重试。") from exc
+
+    return AccountResult(
+        username=username,
+        role=role,
+        workspace=scope.workspace,
+        shop=shop,
+        enabled=profile.is_active,
+    )
+
+
+def switch_identity(scope: Scope, *, target_username: str) -> None:
+    """身份切换入口。
+
+    本版本不提供身份切换：目标身份必须落在当前工作区范围内，否则按越权拒绝；
+    落在范围内时也拒绝建立切换会话——切换到演示身份或演示工作区的入口
+    本版不提供（ACC-532）。
+    """
+    target = AccountProfile.objects.filter(user__username=(target_username or "").strip()).first()
+    if target is None or not WorkspaceMembership.objects.filter(
+        account=target, workspace=scope.workspace, is_active=True
+    ).exists():
+        raise WorkspaceScopeDenied(SCOPE_DENIED_DETAIL)
+    raise IdentitySwitchNotAvailable("本版本不提供身份切换入口，切换请求已被拒绝。")

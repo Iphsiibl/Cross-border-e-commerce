@@ -40,4 +40,9 @@ export const api = {
   login: (payload) => request('/api/auth/login', { method: 'POST', body: payload }),
   logout: () => request('/api/auth/logout', { method: 'POST' }),
   session: () => request('/api/session'),
+  // 本工作区的读取面：店铺集合、账号集合与汇总数都按服务端会话的工作区过滤。
+  // 页面不传工作区编号，也不提供切换到其他工作区的入口。
+  shops: () => request('/api/shops'),
+  accounts: () => request('/api/accounts'),
+  summary: () => request('/api/summary'),
 }

@@ -153,8 +153,8 @@ PLATFORM_DEMO_TIMEZONE = os.environ.get("PLATFORM_DEMO_TIMEZONE", "America/Los_A
 PLATFORM_DEMO_CURRENCY = os.environ.get("PLATFORM_DEMO_CURRENCY", "USD")
 
 # 业务工作区的每一项取值都只来自本机显式配置，没有任何默认值。
-# 口径未决（开放问题 Q-231）：编号、显示名、店铺、站点、时区、币种与来源都尚未确认，
-# 缺配置时不得自行填入业务事实，改为拒绝创建业务工作区。
+# Q-231 已定稿：业务工作区各取值只来自本机显式配置，无默认值，缺配置时拒绝创建；
+# 取值可由管理员显式提供或由 Compose 环境变量传入，缺任一必需取值时不写入任何业务事实。
 BUSINESS_WORKSPACE_ENV_KEYS = {
     "code": "PLATFORM_BUSINESS_WORKSPACE_CODE",
     "display_name": "PLATFORM_BUSINESS_WORKSPACE_NAME",
