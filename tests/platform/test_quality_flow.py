@@ -163,7 +163,8 @@ def test_moving_linked_order_or_fee_rechecks_manual_cost(writer):
 
 
 @pytest.mark.django_db(transaction=True)
-def test_scheduled_scan_and_v12_backup(writer, settings):
+def test_scheduled_scan_and_v12_backup(writer, settings, monkeypatch):
+    from test_import_backup import v12_snapshot
     seed(writer, cost("手工台账", "1400"))
     before = read(writer)
     assert "unlinked" in {x["type"] for x in before["issues"]}
@@ -176,7 +177,7 @@ def test_scheduled_scan_and_v12_backup(writer, settings):
     settings.SECRET_KEY = "local-only-quality-test"
     with tempfile.TemporaryDirectory() as directory:
         settings.PLATFORM_BACKUP_DIR = directory
-        bid = archive.create("manual")["id"]
+        bid = v12_snapshot(monkeypatch)["id"]
         report = archive.inspect(bid)
         assert report["versions"]["app"] == "V1.2/T-705"
         archive.restore(bid, report["digest"])

@@ -58,6 +58,7 @@ INSTALLED_APPS = [
     "imports",
     "imports.quality",
     "syncjobs",
+    "periods",
     "maintenance",
     "workspaces",
 ]

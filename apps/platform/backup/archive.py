@@ -27,6 +27,7 @@ from accounts.models import (
 from audit.models import AuthorizationEvent
 from imports.models import Batch, Entry, ImportEvent
 from imports.quality.models import Conflict, Scan, SourceRule
+from periods.models import Snapshot
 from records.models import Record, RecordEvent
 from syncjobs.models import Job, JobEvent, SyncOrder
 from workbench.models import Notification, ScopeEvent
@@ -66,10 +67,13 @@ _TABLES = {
     Conflict: ("id entry_id field source file_id line raw values observed_at rule_id version actor time "
                "state reason decided_by decided_at decided_version successor_id"),
     Scan: "id shop_id period member_id revision actor_id scheduled_at version state issues time",
+    Snapshot: ("id shop_id member_id actor period version cutoff site timezone currency rule_version time "
+               "rows issues profit settlement"),
 }
 _IMPORTS = {model._meta.db_table for model in (Batch, Entry, ImportEvent)}
 _JOBS = {model._meta.db_table for model in (Job, SyncOrder, JobEvent)}
 _QUALITY = {model._meta.db_table for model in (SourceRule, Conflict, Scan)}
+_PERIODS = {Snapshot._meta.db_table}
 _USERS = "auth_user"
 _MAINTENANCE = "maintenance_maintenanceevent"
 _COLUMNS = {model._meta.db_table: fields.split() for model, fields in _TABLES.items()}
@@ -95,9 +99,13 @@ def _jobs_version() -> dict[str, str]:
     return {"app": "V1.2/T-704", "database": _imports_version()["database"] + ".syncjobs-1", "spec": "FR-096/1"}
 
 
+def _quality_version() -> dict[str, str]:
+    return {"app": "V1.2/T-705", "database": _jobs_version()["database"] + ".quality-1", "spec": "FR-096/1"}
+
+
 def versions() -> dict[str, str]:
     """逻辑版本使用数据库厂商和业务迁移基线，可在无原库的校验进程内复核。"""
-    return {"app": "V1.2/T-705", "database": _jobs_version()["database"] + ".quality-1", "spec": "FR-096/1"}
+    return {"app": "V1.3/T-801", "database": _quality_version()["database"] + ".periods-1", "spec": "FR-097/1"}
 
 
 # 只允许从完整的既有版本升级。检查旧文件时无需访问原库或迁移记录。
@@ -105,6 +113,7 @@ _EXTENSIONS = [
     ("imports", _IMPORTS, _v11),
     ("syncjobs", _JOBS, _imports_version),
     ("quality", _QUALITY, _jobs_version),
+    ("periods", _PERIODS, _quality_version),
 ]
 
 
@@ -292,6 +301,7 @@ def _verified(bid: str) -> tuple[dict, dict]:
             "imports": count(Entry),
             "jobs": count(Job),
             "conflicts": count(Conflict),
+            "snapshots": count(Snapshot),
             "grants": count(WorkspaceMembership, WorkspaceMembership.shops.through, ErpGrant, WarehouseGrant),
             "events": count(AuthorizationEvent, IdentitySwitchEvent, ScopeEvent, RecordEvent, ImportEvent, JobEvent)
                       + len(tables[_MAINTENANCE]),

@@ -33,6 +33,7 @@ COPY apps/platform/observability/ ./observability/
 COPY apps/platform/imports/ ./imports/
 COPY apps/platform/erp_client.py ./
 COPY apps/platform/syncjobs/ ./syncjobs/
+COPY apps/platform/periods/ ./periods/
 COPY src/finance/ ./src/finance/
 COPY --from=web /build/web/dist/ ./web/dist/
 RUN useradd --create-home --uid 10001 platform && chown -R platform:platform /app \
