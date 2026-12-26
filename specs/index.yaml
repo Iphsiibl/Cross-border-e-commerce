@@ -75,7 +75,7 @@ tasks:
       按 V1.5-operations 验收演练逐条核对，独立演示数据库复验授权、并发、历史、备份及恢复，真实联调另列。
   T-931:
     title: 模拟客服自动答复、退货与安全升级
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-608, ACC-609, ACC-610, ACC-611]
     depends_on: [T-921, T-505, T-503, T-501]
     write_scope:
@@ -88,6 +88,22 @@ tasks:
       - deploy/compose
       - tests/platform
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/platform/test_care_access.py
+      - tests/platform/test_care_privacy.py
+      - tests/platform/test_care_tickets.py
+      - tests/platform/test_care_replies.py
+      - tests/platform/test_care_privacy_web.py
+      - tests/platform/test_domain_web.py
+      - tests/platform/test_offline_milestone.py
+      - tests/platform/test_import_backup.py
+      - tests/platform/test_review_flow.py
+      - tests/platform/test_sync_worker.py
+      - tests/platform/test_domain_access.py
+      - tests/platform/test_market_access.py
+      - tests/platform/test_care_web.py
+      - tests/platform/verify_care_stack.py
+      - tests/platform/verify_offline_stack.py
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
