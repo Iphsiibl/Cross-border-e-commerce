@@ -25,13 +25,17 @@ tasks:
       逐对象对照 V1.2 合成账期 A，三种格式往返一致，核对金额精度、来源行号、缺项、指定工作表与损坏文件拒绝。仅验证样例与接口，不接入数据库。
   T-702:
     title: 校验导入映射并按既有记录生成只读行级预检结果
-    status: IN_PROGRESS
+    status: DONE
     accepts: [ACC-583, ACC-584]
     depends_on: [T-701]
     write_scope:
       - apps/platform/imports/preview.py
       - tests/data/test_preview.py
     questions: [Q-038, Q-237, Q-254]
+    tests:
+      - tests/data/test_preview.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 9ccaec7。隔离复核与合入后 python -m pytest -q tests/data 各 78 项通过。ACC-583 三种格式、字段映射、分币与主单位、行号、错误阻断和跨店行脱敏通过，补验数量非法与 NUL。ACC-584 并发只读、去重、手录 O1 命中、同日冲突汇率、缺来源与 S3 更正识别通过。未验证批次写入，授权确认和原子落库归 T-703。
     verify: |-
       python -m pytest -q tests/data
       验证三格式、单位、授权范围、未知列与错误行号、缺项、重复和来源冲突。预检函数只接收已授权上下文及已知记录，不接数据库。
