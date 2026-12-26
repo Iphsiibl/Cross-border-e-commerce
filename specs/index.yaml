@@ -3,7 +3,7 @@
 tasks:
   T-701:
     title: 准备合成账期 A、字段模板与离线静态文件接口
-    status: IN_PROGRESS
+    status: DONE
     accepts: [ACC-580, ACC-581, ACC-582]
     depends_on: []
     write_scope:
@@ -16,12 +16,16 @@ tasks:
       - apps/platform/requirements.lock.txt
       - tests/data/test_files.py
     questions: [Q-254]
+    tests:
+      - tests/data/test_files.py
+    evidence: >-
+      2026-12-26 协调者依项目方授权复核 ff54bc8，集成 4e4630b。独立及集成 python -m pytest -q tests/data/test_files.py 各 35 项通过。ACC-580 五类模板与三格式样例共 20 文件，逐一读取后用原有利润桥与结算匹配交叉核对，两单贡献利润分别为 300、80 USD，S3 初版差额 +10，更正输入后 0。ACC-581 原值、行号、多表、注音与编号通过，ACC-582 非法结构、宏与公式拒绝、链接与无网络验证通过。仅为文件层验证，未接入批次库或 ERP。
     verify: |-
       python -m pytest -q tests/data/test_files.py
       逐对象对照 V1.2 合成账期 A，三种格式往返一致，核对金额精度、来源行号、缺项、指定工作表与损坏文件拒绝。仅验证样例与接口，不接入数据库。
   T-702:
     title: 校验导入映射并按既有记录生成只读行级预检结果
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-583, ACC-584]
     depends_on: [T-701]
     write_scope:
@@ -899,7 +903,7 @@ tasks:
       M1 口径定稿（2026-12-26）：工作台两个列表按保存时间倒序取最近固定条数，「待补数据」只含已保存且存在缺项的记录，失败记录不并入两个列表（Q-234）；本地通知由复算记录状态变化产生并持久化，未读与已读状态单独记录、重启后保留（Q-235）；演示测试身份用固定内置标识加首次启动随机生成口令并打印到本机控制台（Q-236）；本地口令强度沿用 Django 模板 4 个校验器（Q-232）；两个窗口指两个独立登录会话（Q-252）。
   T-608:
     title: 服务重启后使全部活动会话失效
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-524]
     depends_on: [T-604]
     write_scope:
@@ -911,6 +915,7 @@ tasks:
     questions: [Q-228]
     tests:
       - tests/platform/test_acc524_restart.py
+      - tests/platform/test_verify_running_stack_helpers.py
       - tests/platform/verify_running_stack.py
     verify: |-
       python -m pytest -q tests/platform/test_acc524_restart.py
