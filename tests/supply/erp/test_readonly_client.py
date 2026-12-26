@@ -28,7 +28,7 @@ def stub(monkeypatch):
             if status in (301, 302, 307, 308):
                 self.send_header("Location", "/do-not-follow")
             self.end_headers()
-            self.wfile.write(json.dumps(data).encode())
+            self.wfile.write(data if isinstance(data, bytes) else json.dumps(data).encode())
 
         do_POST = do_GET
 
@@ -119,3 +119,23 @@ def test_certificate_exception_stops_authentication(monkeypatch):
         erp.authenticate("account", "temporary")
     assert attempts == [1] and "private" not in str(caught.value)
     assert caught.value.code == "certificate"
+
+
+@pytest.mark.parametrize("body", [
+    b'{"items":[],"total":1,"total":42}',
+    b'{"items":[],"total":1,"field":1e99999999999999999999999}',
+    b'{"items":[],"total":1,"field":NaN}',
+])
+def test_malformed_page_cannot_supply_an_ambiguous_total(stub, body):
+    stub[1].append((200, body))
+    with pytest.raises(erp.Rejected) as caught:
+        page()
+    assert caught.value.code == "format" and len(stub[0]) == 1
+
+
+@pytest.mark.parametrize("stamp", ["2025-10-04", "2026-12-01 00:00:00", "not-a-date"])
+def test_declared_order_time_must_be_within_selected_dates(stub, stamp):
+    stub[1].append((200, {"items": [{"order_sn": "x", "store_name": "S1",
+                                     "shipping_warehouse": "W1", "order_time": stamp}], "total": 11}))
+    with pytest.raises(erp.Rejected):
+        page()

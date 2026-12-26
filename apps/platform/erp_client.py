@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date
-from decimal import Decimal
+from datetime import date, datetime
+from decimal import Decimal, DecimalException
 from http.client import HTTPException, HTTPSConnection
 import json
 import ssl
@@ -30,6 +30,17 @@ class OrderPage:
     total: int
 
 
+def _unique_fields(pairs):
+    obj = dict(pairs)
+    if len(obj) != len(pairs):
+        raise Rejected("format")
+    return obj
+
+
+def _nonfinite(_):
+    raise Rejected("format")
+
+
 def _request(method, path, *, headers, body=None):
     # 固定目标，标准 HTTPS 证书验证。无代理、跳转、自动重试或回退身份。
     try:
@@ -42,7 +53,8 @@ def _request(method, path, *, headers, body=None):
             raw = response.read(_MAX + 1)
             if len(raw) > _MAX:
                 raise Rejected("size")
-            payload = json.loads(raw, parse_float=Decimal)
+            payload = json.loads(raw, parse_float=Decimal, parse_constant=_nonfinite,
+                                 object_pairs_hook=_unique_fields)
             if not isinstance(payload, dict):
                 raise Rejected("format")
             return payload
@@ -52,7 +64,7 @@ def _request(method, path, *, headers, body=None):
         raise Rejected("certificate") from None
     except (HTTPException, OSError):
         raise Rejected("connection") from None
-    except (ValueError, TypeError, RecursionError):
+    except (ValueError, TypeError, RecursionError, DecimalException):
         raise Rejected("format") from None
 
 
@@ -92,5 +104,13 @@ def orders(token: str, *, store: str, warehouse: str, start: date, end: date,
             raise Rejected("scope")
         if not _text(item.get("order_sn")):
             raise Rejected("format")
+        # 保留源端订单日。没有日期的行不能用来证明账期完整性。
+        if item.get("order_time") is not None:
+            try:
+                day = datetime.fromisoformat(item["order_time"]).date()
+            except (TypeError, ValueError):
+                raise Rejected("format") from None
+            if not start <= day <= end:
+                raise Rejected("scope")
         rows.append({k: v for k, v in item.items() if k in _FIELDS and type(v) in (str, int)})
     return OrderPage(tuple(rows), total)
