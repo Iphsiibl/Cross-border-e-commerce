@@ -1,12 +1,13 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
+import OperationsSummary from './OperationsSummary.vue'
 import {
-  fetchOperations, filterTraces, initialFilters, jaegerTarget, linkedLogs,
+  clearOperations, refreshOperations, filterTraces, initialFilters, jaegerTarget, linkedLogs,
   logNames, operations, operationsState, stepNames,
 } from '../operations'
 
-defineProps({ identity: { type: Object, required: true } })
+const props = defineProps({ identity: { type: Object, required: true } })
 const state = reactive(operationsState())
 const filters = reactive(initialFilters(window.location.hash))
 const query = ref('')
@@ -37,7 +38,7 @@ function search(id) {
 }
 
 function refresh() {
-  return fetchOperations(state, api, submitted.value)
+  return refreshOperations(state, api, props.identity, submitted.value)
 }
 
 function jumpToLogs() {
@@ -46,8 +47,7 @@ function jumpToLogs() {
 }
 
 function clearPage() {
-  state.sequence++
-  state.data = null
+  clearOperations(state)
 }
 
 function onReturn(event) {
@@ -90,6 +90,8 @@ onBeforeUnmount(() => {
       <el-alert v-for="(alert, index) in data.alerts" :key="index" type="warning"
         :title="alert" show-icon :closable="false" />
     </section>
+    <OperationsSummary v-if="data && state.summary" :summary="state.summary" />
+    <el-alert v-else-if="data && state.summaryError" :title="state.summaryError" type="warning" :closable="false" />
     <section class="surface">
       <div class="panel-header">
         <h2>复算链路</h2>

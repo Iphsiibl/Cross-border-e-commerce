@@ -32,7 +32,58 @@ export function initialFilters(hash) {
 }
 
 export function operationsState() {
-  return { data: null, pending: false, error: '', sequence: 0 }
+  return { data: null, summary: null, summaryError: '', pending: false, error: '', sequence: 0 }
+}
+
+export function clearOperations(state) {
+  Object.assign(state, operationsState(), { sequence: state.sequence + 1 })
+}
+
+function deny(state) {
+  clearOperations(state)
+  state.error = '当前会话无权查看这些运维数据，请返回工作台核对身份。'
+}
+
+function count(value) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error()
+  return value
+}
+
+function summaryProjection({ interfaces, tasks, model, alerts }) {
+  function metrics({ total, failed, timeouts, average_ms }) {
+    if (average_ms !== null && (!Number.isFinite(average_ms) || average_ms < 0)) throw new Error()
+    return { total: count(total), failed: count(failed), timeouts: count(timeouts), average_ms }
+  }
+  const { success_rate } = interfaces
+  if (typeof model.enabled !== 'boolean' || !Array.isArray(alerts) || !alerts.every(isText) ||
+      (success_rate !== null && (!isText(success_rate) || !/^\d+(\.\d+)?%$/.test(success_rate)))) throw new Error()
+  return {
+    interfaces: { ...metrics(interfaces), success_rate }, tasks: metrics(tasks), alerts,
+    model: {
+      enabled: model.enabled, calls: count(model.calls), limit: count(model.limit),
+      used: count(model.used), denied: count(model.denied), timeouts: count(model.timeouts),
+    },
+  }
+}
+
+// 两个接口并行读取。摘要不可用时保留原始监控，任一接口拒绝时同时清空两块内容。
+export async function refreshOperations(state, api, identity, id = '') {
+  if (!canOperate(identity)) return deny(state)
+  const primary = fetchOperations(state, api, id)
+  const token = state.sequence
+  if (!state.pending) return primary
+  const summary = async () => {
+    try {
+      const result = await api.operationsSummary()
+      if (token !== state.sequence) return
+      if ([401,403].includes(result.status)) return deny(state)
+      if (!result.ok) throw new Error()
+      state.summary = summaryProjection(result.data)
+    } catch {
+      if (token === state.sequence) state.summaryError = '接口、任务和模型统计暂不可用，请刷新重试。'
+    }
+  }
+  await Promise.all([primary, summary()])
 }
 
 // 只采纳接口约定的字段和枚举值，禁止把未知参数、错误原文或后端链接带到页面。
@@ -69,7 +120,7 @@ function projection(data, id) {
 
 export async function fetchOperations(state, api, id = '') {
   const token = ++state.sequence
-  Object.assign(state, { data: null, pending: true, error: '' })
+  Object.assign(state, { data: null, pending: true, error: '', summary: null, summaryError: '' })
   try {
     if (id !== '' && !isTrace(id)) {
       state.error = '请输入完整的 32 位小写十六进制追踪编号。'
@@ -78,7 +129,7 @@ export async function fetchOperations(state, api, id = '') {
     const response = await api.operations(id)
     if (state.sequence !== token) return
     if ([401, 403].includes(response.status)) {
-      state.error = '当前会话无权查看这些运维数据，请返回工作台核对身份。'
+      deny(state)
     } else if (response.status === 400) {
       state.error = '追踪编号无效，请重新输入。'
     } else if (!response.ok) {
