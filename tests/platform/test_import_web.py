@@ -252,3 +252,36 @@ def test_586_589_inconsistent_resolution_and_receipt_do_not_enable_or_report_suc
         await actions.confirm(form)
         assert.ok(!state.receipt && state.error)
     """)
+
+
+def test_585_588_hidden_file_not_reused_after_history_new_or_revocation():
+    check_js(SETUP + """
+        const draft=state.form
+        for (const exit of ['browse','start','deny']) {
+            Object.assign(draft,form)
+            await actions.preview(draft)
+            state.links=[2]
+            state.reason='旧原因'
+            assert.ok(canConfirm(state))
+            if (exit==='deny') {
+                api.importFile=async()=>({ok:false,status:403})
+                await actions.download('template','orders','',()=>assert.fail())
+                assert.ok(state.error && !state.history)
+            } else {
+                await actions[exit]()
+            }
+            assert.equal(draft.file,null)
+            assert.equal(draft.sheet,'')
+            assert.deepEqual(draft.mapping,[])
+            assert.deepEqual(draft.units,{})
+            assert.ok(!state.preview && !state.links.length && !state.reason)
+            const before=calls.length
+            await actions.start()
+            await actions.preview(draft)
+            assert.equal(calls.length,before)
+            assert.match(state.error,/文件/)
+        }
+    """)
+    view = (WEB / "views/ImportView.vue").read_text(encoding="utf-8")
+    assert "const form = state.form" in view and "actions.start()" in view
+    assert "actions.browse(query)" in view

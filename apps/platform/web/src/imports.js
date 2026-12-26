@@ -39,8 +39,15 @@ export async function payload(form, shop) {
   }
 }
 
-export function importState() {
-  return { history: null, filters: {}, pending: '', error: '', preview: null, links: [], reason: '', receipt: null }
+function emptyFile() {
+  return { file: null, sheet: '', units: {}, mapping: [] }
+}
+
+export function importState(demo = false) {
+  return {
+    form: { kind: 'orders', period: demo ? '2026-11' : '', source: demo ? '合成样例 A' : '', ...emptyFile() },
+    history: null, filters: {}, pending: '', error: '', preview: null, links: [], reason: '', receipt: null,
+  }
 }
 
 export function queryForExport(state) {
@@ -100,6 +107,17 @@ export function importActions(state, api, identity, shop) {
     Object.assign(state, { preview: null, links: [], reason: '', pending: '', error: '', receipt: null })
   }
 
+  // 原生文件框销毁时同步丢弃原文件及列设置，重新进入时只认新选择的文件。
+  function clearFile() {
+    cancel()
+    Object.assign(state.form, emptyFile())
+  }
+
+  function start() {
+    clearFile()
+    if (!state.history) return browse()
+  }
+
   async function perform(action, request, accept) {
     if (!shop || !access(identity) || (action !== 'browse' && access(identity) !== 'write')) return
     const token = ++sequence
@@ -110,7 +128,8 @@ export function importActions(state, api, identity, shop) {
       if (sequence !== token) return
       const { status, data, ok } = response
       if ([401, 403].includes(status)) {
-        cancel()
+        clearFile()
+        state.filters = {}
         state.history = null
         state.error = '会话或店铺权限已变更，请返回工作台重新核对。'
         return
@@ -130,7 +149,7 @@ export function importActions(state, api, identity, shop) {
   }
 
   function browse(filters = {}) {
-    cancel()
+    clearFile()
     state.history = null
     const params = { ...filters, shop }
     return perform('browse', () => api.imports(params), data => {
@@ -184,5 +203,5 @@ export function importActions(state, api, identity, shop) {
     })
   }
 
-  return { browse, preview, confirm, download, cancel }
+  return { browse, start, preview, confirm, download, cancel, clearFile }
 }

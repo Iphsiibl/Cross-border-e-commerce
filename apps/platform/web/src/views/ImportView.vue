@@ -11,14 +11,11 @@ const props = defineProps({ identity: { type: Object, required: true }, shop: { 
 defineEmits(['close'])
 const writer = access(props.identity) === 'write'
 const demo = isSampleShop(props.identity, props.shop)
-const state = reactive(importState())
+const state = reactive(importState(demo))
 const actions = importActions(state, api, props.identity, props.shop)
 const historyMode = ref(!writer)
 const sampleFormat = ref('csv')
-const form = reactive({
-  kind: 'orders', period: demo ? '2026-11' : '', source: demo ? '合成样例 A' : '',
-  file: null, sheet: '', units: {}, mapping: [],
-})
+const form = state.form
 const fields = computed(() => state.history?.fields[form.kind] || {})
 const money = computed(() => moneyFields.filter(key => key in fields.value))
 const needsReason = computed(() => state.preview?.rows.some(row => row.resolution === 'correct'))
@@ -34,8 +31,7 @@ function clearMapping() {
   form.mapping = []
 }
 watch(() => form.kind, () => {
-  clearMapping()
-  form.file = null
+  actions.clearFile()
   if (fileInput.value) fileInput.value.value = ''
 }, { flush: 'sync' })
 watch(form, () => actions.cancel(), { flush: 'sync' })
@@ -72,8 +68,7 @@ function browse(query = {}) {
 
 function start() {
   historyMode.value = false
-  actions.cancel()
-  if (!state.history) actions.browse()
+  actions.start()
   panel.value.scrollIntoView()
 }
 
@@ -88,7 +83,7 @@ async function confirm() {
 }
 
 onMounted(() => actions.browse())
-onBeforeUnmount(actions.cancel)
+onBeforeUnmount(actions.clearFile)
 </script>
 
 <template>
