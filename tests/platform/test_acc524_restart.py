@@ -1,9 +1,9 @@
-"""ACC-524：服务重启后原账号仍可用原口令登录，已退出会话的标识仍被拒绝。
+"""ACC-524：服务重启后原账号仍可登录，已退出及活动会话均失效。
 
 对应规格：specs/platform/FR-087.yaml ACC-524。
 
 本文件用真实提交模式（transaction=True）模拟重启：重启前后数据都落在同一个
-本机数据库，重启只会丢弃连接，不会回滚已提交的数据。
+本机数据库，重启会更换服务启动标识，不回滚已提交的数据。
 """
 
 from __future__ import annotations
@@ -12,6 +12,63 @@ import pytest
 from django.test import Client
 
 from platform_helpers import SESSION_COOKIE, login_payload, setup_payload
+
+
+@pytest.mark.django_db(transaction=True)
+def test_restart_rejects_all_active_sessions_and_relogin_rotates_cookie(settings):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from django.db import connections
+
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+    settings.SESSION_BOOT_ID = "first"
+    clients = [Client(), Client()]
+    assert clients[0].post("/api/setup", setup_payload(), content_type="application/json").status_code == 201
+    for client in clients:
+        assert client.post("/api/auth/login", login_payload(), content_type="application/json").status_code == 200
+        assert client.get("/api/workbench").status_code == 200
+    cookies = [client.cookies[SESSION_COOKIE].value for client in clients]
+    assert len(set(cookies)) == 2
+    connections.close_all()
+    settings.SESSION_BOOT_ID = "second"
+    barrier = Barrier(2)
+
+    def replay(cookie, path):
+        try:
+            stale = Client()
+            stale.cookies[SESSION_COOKIE] = cookie
+            barrier.wait(timeout=10)
+            response = stale.get(path)
+            assert response.status_code == 401
+            assert set(response.json()) == {"code", "detail"}
+            assert "请先登录" in response.json()["detail"]
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        list(pool.map(replay, cookies, ("/api/session", "/api/workbench")))
+    for client in clients:
+        assert client.post("/api/auth/login", login_payload(), content_type="application/json").status_code == 200
+        assert client.cookies[SESSION_COOKIE].value not in cookies
+        assert client.get("/api/session").status_code == 200
+
+
+def test_launcher_renews_boot_id_once_per_gunicorn_master(monkeypatch):
+    import entrypoint
+
+    monkeypatch.setenv("PLATFORM_SESSION_BOOT_ID", "inherited")
+    monkeypatch.setattr("django.core.management.call_command", lambda *args, **kwargs: None)
+    launches = []
+
+    def capture(program, args):
+        assert program == "gunicorn"
+        launches.append(entrypoint.os.environ.get("PLATFORM_SESSION_BOOT_ID"))
+
+    monkeypatch.setattr(entrypoint.os, "execvp", capture)
+    entrypoint.main()
+    entrypoint.main()
+    assert all(launches) and "inherited" not in launches and launches[0] != launches[1]
 
 
 @pytest.mark.django_db(transaction=True)
