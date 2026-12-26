@@ -23,6 +23,7 @@ RUN pip install --no-cache-dir -r requirements.lock.txt
 COPY apps/platform/manage.py apps/platform/entrypoint.py ./
 COPY apps/platform/config/ ./config/
 COPY apps/platform/accounts/ ./accounts/
+COPY apps/platform/audit/ ./audit/
 COPY apps/platform/workspaces/ ./workspaces/
 COPY --from=web /build/web/dist/ ./web/dist/
 RUN useradd --create-home --uid 10001 platform && chown -R platform:platform /app
