@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { canMaintain } from '../maintenance'
+import { canOperate, recordTarget } from '../operations'
 import { canSwitch, loadWorkbench, localTarget, openSession } from '../workbench'
 
 const props = defineProps({ identity: { type: Object, required: true } })
@@ -81,8 +82,7 @@ async function openNotice(item) {
       if (canMaintain(identity.value)) window.location.assign('/maintenance#backup')
       return
     }
-    window.location.hash = target
-    state.detail = { title: item.title, location: '运维与追踪' }
+    if (target === '#operations' && canOperate(identity.value)) window.location.assign('/operations#operations')
   } catch {
     if (token === state.sequence) ElMessage.error('通知读取失败，请重新加载。')
   }
@@ -107,6 +107,8 @@ onMounted(() => load())
     <div class="panel-header workspace-top">
       <h1>工作台</h1>
       <div>
+        <el-button v-if="canOperate(identity)" tag="a" href="/operations"
+          :disabled="state.pending || busy">运维首页</el-button>
         <el-button v-if="canMaintain(identity)" tag="a" href="/maintenance"
           :disabled="state.pending || busy">本地维护</el-button>
         <el-button :disabled="state.pending || busy" @click="refresh">刷新</el-button>
@@ -165,15 +167,21 @@ onMounted(() => load())
               @click="showRecords('entry')">手工录入</el-button>
           </div>
           <p v-if="!state.board[key].length" class="empty">{{ empty }}</p>
-          <button v-for="row in state.board[key]" :key="row.id" class="board-row" @click="showRecords('detail', row.id)">
-            <span><strong>{{ row.order_id }}</strong> · {{ row.sku }} · #{{ row.id }}
-              <br><small class="muted">{{ row.shop }} · {{ row.time }}</small>
-            </span>
-            <span>{{ row.status }} · {{ row.contribution_profit == null ? '利润不可用' : row.contribution_profit + ' USD' }}</span>
-          </button>
+          <div v-for="row in state.board[key]" :key="row.id" class="record-line">
+            <button class="board-row" @click="showRecords('detail', row.id)">
+              <span><strong>{{ row.order_id }}</strong> · {{ row.sku }} · #{{ row.id }}
+                <br><small class="muted">{{ row.shop }} · {{ row.time }}</small>
+              </span>
+              <span>{{ row.status }} · {{ row.contribution_profit == null ? '利润不可用' : row.contribution_profit + ' USD' }}</span>
+            </button>
+            <a v-if="canOperate(identity) && recordTarget(row.id)" :href="recordTarget(row.id)">查看链路</a>
+          </div>
         </section>
         <section class="surface">
-          <h2>失败原因</h2>
+          <div class="panel-header">
+            <h2>失败原因</h2>
+            <a v-if="canOperate(identity)" href="/operations#failures">查看失败链路</a>
+          </div>
           <p v-if="!state.board.failures.length" class="empty">暂无失败记录</p>
           <div v-for="item in state.board.failures" :key="item.id" class="board-row">
             <span>{{ item.reason }}</span><time class="muted">{{ item.time }}</time>
@@ -189,10 +197,6 @@ onMounted(() => load())
           </button>
         </section>
       </div>
-      <el-dialog v-if="state.detail" :model-value="true" width="min(94vw, 480px)"
-        :title="state.detail.title || '复算记录'" @close="state.detail = null">
-        <p>{{ state.detail.location }}</p>
-      </el-dialog>
       <section v-if="state.accounts" class="surface">
         <div class="panel-header">
           <h2>本工作区的店铺与账号</h2>
@@ -213,3 +217,9 @@ onMounted(() => load())
     </template>
   </section>
 </template>
+
+<style scoped>
+.record-line { display: flex; align-items: center; gap: 12px; border-top: 1px solid var(--rule); }
+.record-line .board-row { border: 0; min-width: 0; }
+.board-grid a { flex: none; color: var(--el-color-primary); font-size: 14px; text-underline-offset: 4px; }
+</style>

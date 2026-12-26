@@ -44,6 +44,7 @@ export const api = {
   identities: () => request('/api/demo/identities'),
   selectIdentity: username => request('/api/demo/identity', { method: 'POST', body: { username } }),
   workbench: () => request('/api/workbench'),
+  operations: id => request('/api/operations' + (id ? '?' + new URLSearchParams({ trace_id: id }) : '')),
   maintenance: () => request('/api/maintenance'),
   backup: () => request('/api/maintenance/backup', { method: 'POST', body: {} }),
   verify: id => request('/api/maintenance/verify', { method: 'POST', body: { id } }),
