@@ -124,3 +124,9 @@ def test_runtime_copies_all_local_django_apps():
         module = app.split(".")[0]
         if (PLATFORM_DIR / module).is_dir():
             assert f"COPY apps/platform/{module}/ ./{module}/" in runtime
+
+
+def test_runtime_includes_existing_finance_engine_and_record_routes():
+    runtime = DOCKERFILE_PATH.read_text(encoding="utf-8").split("AS runtime", 1)[1]
+    assert "COPY src/finance/ ./src/finance/" in runtime
+    assert "COPY apps/platform/records/ ./records/" in runtime

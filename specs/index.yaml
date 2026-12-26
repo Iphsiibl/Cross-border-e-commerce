@@ -931,6 +931,7 @@ tasks:
     write_scope:
       - apps/platform/README.md
       - deploy/compose/Dockerfile
+      - deploy/compose/Dockerfile.dockerignore
       - apps/platform/accounts
       - apps/platform/audit
       - apps/platform/config

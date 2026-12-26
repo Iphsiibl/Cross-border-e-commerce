@@ -1,0 +1,13 @@
+# 构建上下文是仓库根目录。限制为运行镜像和前端构建需要的源码。
+**
+!apps/platform/**
+!src/finance/**
+**/.env
+**/.env.*
+**/__pycache__
+**/*.pyc
+**/node_modules
+**/dist
+**/.local
+**/.venv
+**/.pytest_cache
