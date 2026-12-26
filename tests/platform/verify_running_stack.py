@@ -567,9 +567,15 @@ def main(argv: list[str] | None = None) -> int:
             "/api/session",
             headers={"Cookie": f"platform_sessionid={active_cookie}"},
         )
+        try:
+            rejection = json.loads(body)
+        except json.JSONDecodeError:
+            rejection = None
         result.check(
             "ACC-524 重启前仍活动的会话被拒并要求重新登录",
-            bool(active_cookie) and status == 401 and "请先登录" in body,
+            bool(active_cookie) and status == 401 and isinstance(rejection, dict)
+            and rejection.get("code") == "authentication_required"
+            and isinstance(rejection.get("detail"), str) and "请先登录" in rejection["detail"],
             f"状态码 {status}",
         )
         after = client.call(

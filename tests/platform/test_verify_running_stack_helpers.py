@@ -157,13 +157,15 @@ def test_main_checks_both_passwords(monkeypatch, accept_loser):
 @pytest.mark.parametrize("mode,changed", [
     ("mismatch", None), ("empty", None),
     *((mode, field) for mode in ("business", "repeat") for field in
-      (None, "username", "role", "workspace.code", "shop.code", "shop.currency", "source", "html")),
+      (None, "username", "role", "workspace.code", "shop.code", "shop.currency", "source", "html",
+       "stale_active", "missing_prompt")),
 ])
 def test_main_workspace_and_skip_setup(monkeypatch, mode, changed):
     business = mode in ("business", "mismatch")
     paths = []
     args = ["--password", "Synthetic-2026"]
     restarted = False
+    replays = []
 
     def restart(*args, **kwargs):
         nonlocal restarted
@@ -202,7 +204,7 @@ def test_main_workspace_and_skip_setup(monkeypatch, mode, changed):
         if path == "/api/auth/login":
             if payload == dict(username=identity["username"], password=args[1]):
                 self.active = True
-                if restarted and changed:
+                if restarted and changed and changed not in {"stale_active", "missing_prompt"}:
                     if changed == "html":
                         return 200, "<html>unavailable</html>", {}
                     altered = json.loads(json.dumps(identity))
@@ -215,7 +217,13 @@ def test_main_workspace_and_skip_setup(monkeypatch, mode, changed):
         if path == "/api/session":
             if getattr(self, "active", False):
                 return 200, json.dumps(identity), {}
-            return 401, "{}", {}
+            if restarted:
+                replays.append(path)
+            if len(replays) == 2 and changed == "stale_active":
+                return 200, json.dumps(identity), {}
+            if changed == "missing_prompt":
+                return 401, "{}", {}
+            return 401, json.dumps({"code": "authentication_required", "detail": "请先登录后再访问受保护入口。"}), {}
         if path == "/api/auth/logout":
             self.active = False
         return 200, "{}", {}
