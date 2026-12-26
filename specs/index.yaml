@@ -816,7 +816,7 @@ tasks:
       M1 口径定稿（2026-12-26）：按 docs/development/workflow.md 第 41 行逐项判断影响并引用——Q-227 只约束首个管理员的默认店仓授权范围，不改变本任务的角色判定、停用、撤销与授权审计方向；Q-230 只约束第二个工作区的建立与管理员成员关系，不改变跨工作区拒绝方向与本任务的授权判定。两条均已确认并写入 FR-088 与 FR-089 的规则与验收条件，本任务的 questions 字段保留 Q-227、Q-230 的历史编号引用，门禁按问题状态解除、不做批量移除（Q-227、Q-230）。
   T-604:
     title: 交付工作台入口与演示身份切换
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-544, ACC-545, ACC-546, ACC-547, ACC-548, ACC-549, ACC-550, ACC-551]
     depends_on: [T-603]
     write_scope:
@@ -824,6 +824,7 @@ tasks:
       - apps/platform/config
       - apps/platform/web
       - apps/platform/workbench
+      - deploy/compose/Dockerfile
       - apps/platform/requirements.txt
       - apps/platform/requirements.lock.txt
       - apps/platform/requirements-dev.txt
