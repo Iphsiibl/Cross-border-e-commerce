@@ -41,7 +41,7 @@ tasks:
       验证三格式、单位、授权范围、未知列与错误行号、缺项、重复和来源冲突。预检函数只接收已授权上下文及已知记录，不接数据库。
   T-703:
     title: 从工作台确认导入、追溯批次、导出和更正
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-585, ACC-586, ACC-587, ACC-588, ACC-589]
     depends_on: [T-702, T-606, T-607]
     write_scope:
@@ -55,6 +55,14 @@ tasks:
       - tests/platform
       - tests/data
     questions: [Q-038, Q-237, Q-254]
+    tests:
+      - tests/data/test_preview.py
+      - tests/platform/test_import_ledger.py
+      - tests/platform/test_import_api.py
+      - tests/platform/test_import_web.py
+      - tests/platform/test_import_backup.py
+      - tests/platform/test_import_roundtrip.py
+      - tests/platform/verify_import_stack.py
     verify: |-
       python -m pytest -q tests/data tests/platform
       npm --prefix apps/platform/web run build
