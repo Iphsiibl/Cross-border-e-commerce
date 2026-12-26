@@ -55,8 +55,7 @@ services:
       PLATFORM_MODEL_ENABLED: "0"
       PLATFORM_THIRD_PARTY_LOGIN_ENABLED: "0"
       PLATFORM_SECURE_COOKIES: "0"
-      # 业务工作区的取值只来自本机显式配置，没有默认值（口径未决，见开放问题 Q-231）。
-      # 未配置时创建业务工作区会被拒绝，不会写入任何默认业务事实。
+      # Q-231 业务区需在首次创建时手动填写，或在此提供完整配置。无业务默认值。
       PLATFORM_BUSINESS_WORKSPACE_CODE: ${PLATFORM_BUSINESS_WORKSPACE_CODE:-}
       PLATFORM_BUSINESS_WORKSPACE_NAME: ${PLATFORM_BUSINESS_WORKSPACE_NAME:-}
       PLATFORM_BUSINESS_SHOP_CODE: ${PLATFORM_BUSINESS_SHOP_CODE:-}

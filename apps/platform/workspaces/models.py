@@ -26,8 +26,7 @@ class Workspace(models.Model):
     site = models.CharField(max_length=16, blank=True, default="", verbose_name="站点")
     timezone = models.CharField(max_length=64, blank=True, default="", verbose_name="时区")
     currency = models.CharField(max_length=8, blank=True, default="", verbose_name="币种")
-    # 第二个工作区在建立时把来源标注固化到记录上；首次创建流程建立的工作区留空，
-    # 按本机显式配置动态解析，配置被移除时来源标注随之失效。
+    # 管理员手填业务配置或创建第二个工作区时保存来源。首次使用部署配置时动态解析。
     source_label = models.CharField(max_length=64, blank=True, default="", verbose_name="来源标注")
     is_active = models.BooleanField(default=True, verbose_name="是否有效")
     created_at = models.DateTimeField(auto_now_add=True)
@@ -49,8 +48,7 @@ class Workspace(models.Model):
     def resolved_source_label(self) -> str | None:
         """来源标注。
 
-        第二个工作区在建立时把来源标注固化在记录上；首次创建流程建立的工作区
-        按本机显式配置动态解析，配置被移除时来源标注为空，身份解析随之失败。
+        优先取管理员创建时固化的来源。依赖部署配置的工作区在配置被移除后无法解析身份。
         """
         if self.source_label:
             return self.source_label
