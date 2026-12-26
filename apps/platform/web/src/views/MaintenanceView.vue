@@ -20,7 +20,7 @@ const progress = {
   preview: '正在核对恢复范围…', restore: '正在恢复本机实例，请勿离开页面或重复提交。',
 }
 const versions = [['app', '应用版本'], ['database', '数据库版本'], ['spec', '规格版本']]
-const totals = [['records', '复算记录'], ['grants', '授权对象'], ['events', '审计事件']]
+const totals = [['records', '复算记录'], ['imports', '导入明细'], ['grants', '授权对象'], ['events', '审计事件']]
 
 function time(value) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'
@@ -91,7 +91,9 @@ onBeforeUnmount(() => {
         </div>
         <dl class="metrics">
           <div v-for="[key, title] in versions" :key="key"><dt>{{ title }}</dt><dd>{{ report.versions[key] }}</dd></div>
-          <div v-for="[key, title] in totals" :key="key"><dt>{{ title }}</dt><dd>{{ report.counts[key] }}</dd></div>
+        </dl>
+        <dl class="metrics totals">
+          <div v-for="[key, title] in totals" :key="key"><dt>{{ title }}</dt><dd>{{ report.counts[key] ?? 0 }}</dd></div>
         </dl>
         <template v-if="state.preview">
           <el-alert type="warning" :closable="false" show-icon title="恢复将覆盖本机所有工作区，无法只恢复当前店铺。"
@@ -145,6 +147,7 @@ onBeforeUnmount(() => {
 .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 14px 18px; gap: 12px;
   border-radius: 8px; background: #eff6f5; }
 dt { color: var(--muted); font-size: 13px; }
+.totals { grid-template-columns: repeat(4,minmax(0,1fr)); }
 dd { margin: 0; font-weight: 600; }
 .locations { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px; }

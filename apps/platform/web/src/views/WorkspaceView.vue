@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
+import { access } from '../imports'
 import { canMaintain } from '../maintenance'
 import { canOperate, recordTarget } from '../operations'
 import { canSwitch, loadWorkbench, localTarget, openSession } from '../workbench'
@@ -10,6 +11,7 @@ const props = defineProps({ identity: { type: Object, required: true } })
 const emit = defineEmits(['logged-out'])
 const AccountManager = defineAsyncComponent(() => import('./AccountManager.vue'))
 const OrderEntry = defineAsyncComponent(() => import('./OrderEntry.vue'))
+const ImportView = defineAsyncComponent(() => import('./ImportView.vue'))
 const state = reactive(openSession(props.identity))
 const identity = computed(() => state.identity)
 const manager = computed(() => identity.value.actions.includes('manage'))
@@ -152,12 +154,18 @@ onMounted(() => load())
 
     <el-alert v-if="state.error" type="error" :title="state.error" :closable="false" show-icon />
     <div v-else-if="!state.board" role="status" class="surface muted">正在读取工作台…</div>
+    <ImportView v-else-if="state.manual?.mode === 'imports' && access(identity) && state.board.shop"
+      :key="state.sequence" :shop="state.board.shop" :identity="identity" @close="refresh" />
     <OrderEntry v-else-if="state.manual" :key="state.sequence" :shop="state.board.shop"
       :kind="identity.workspace.kind" :actions="identity.actions" :initial="state.manual" @close="refresh" />
     <template v-else>
       <div class="panel-header">
         <h2>订单利润</h2>
-        <el-button :disabled="!state.board.shop" @click="showRecords('history')">历史与审计</el-button>
+        <div>
+          <el-button v-if="access(identity)" :disabled="!state.board.shop" type="primary"
+            @click="showRecords('imports')">{{ access(identity) === 'write' ? '数据导入' : '导入历史' }}</el-button>
+          <el-button :disabled="!state.board.shop" @click="showRecords('history')">历史与审计</el-button>
+        </div>
       </div>
       <div class="board-grid">
         <section v-for="[key, title, empty] in sections" :key="key" class="surface">

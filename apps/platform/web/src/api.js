@@ -33,6 +33,10 @@ async function request(path, { method = 'GET', body = null } = {}) {
   return { ok: response.ok, status: response.status, data }
 }
 
+function query(params) {
+  return new URLSearchParams(Object.entries(params).filter(([, value]) => value != null && value !== ''))
+}
+
 export const api = {
   setupStatus: () => request('/api/setup/status'),
   setup: (payload) => request('/api/setup', { method: 'POST', body: payload }),
@@ -44,6 +48,15 @@ export const api = {
   identities: () => request('/api/demo/identities'),
   selectIdentity: username => request('/api/demo/identity', { method: 'POST', body: { username } }),
   workbench: () => request('/api/workbench'),
+  imports: params => request('/api/imports?' + query(params)),
+  async importFile(kind, params) {
+    if (!['template', 'sample', 'export'].includes(kind)) throw new Error()
+    const response = await fetch('/api/imports/' + kind + '?' + query(params), { credentials: 'same-origin' })
+    const { ok, status } = response
+    return { ok, status, data: ok ? await response.blob() : await response.json() }
+  },
+  previewImport: body => request('/api/imports/preview', { method: 'POST', body }),
+  confirmImport: body => request('/api/imports/confirm', { method: 'POST', body }),
   operations: id => request('/api/operations' + (id ? '?' + new URLSearchParams({ trace_id: id }) : '')),
   maintenance: () => request('/api/maintenance'),
   backup: () => request('/api/maintenance/backup', { method: 'POST', body: {} }),
