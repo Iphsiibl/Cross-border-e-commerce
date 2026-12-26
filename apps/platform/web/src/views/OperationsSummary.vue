@@ -1,12 +1,16 @@
 <script setup>
+import { ref } from 'vue'
 import { modelStatuses } from '../operations'
+import ModelControl from './ModelControl.vue'
 
 defineProps({ summary: Object })
+const denied = ref(false)
 const groups = { interfaces: '复算接口', tasks: '同步任务' }
 </script>
 
 <template>
-  <section class="surface statistics">
+  <p v-if="denied" role="alert">当前会话无权查看运维摘要，请重新核对身份。</p>
+  <section v-else class="surface statistics">
     <div class="panel-header">
       <h2>接口与任务</h2>
       <span class="muted">当前授权店铺范围 · 接口或单个任务页达到 60 秒计为超时</span>
@@ -38,7 +42,8 @@ const groups = { interfaces: '复算接口', tasks: '同步任务' }
       <strong>{{ modelStatuses[summary.model.deepseek] ?? '未配置' }}</strong>
     </div>
     <p><strong>DeepSeek · deepseek-flash</strong></p>
-    <p class="muted">本页只展示本机配置和历史验证状态，不会自动调用模型，也不会发送业务数据。</p>
+    <p class="muted">上方为本机配置与历史验证状态。开启后不会自动调用模型，也不会发送业务数据。</p>
+    <ModelControl @denied="denied=true" />
     <div class="panel-header">
       <h2>回放预算</h2>
       <strong>{{ summary.model.enabled ? '回放已启用' : '回放已关闭' }}</strong>
