@@ -66,6 +66,26 @@ def test_first_cost_conflicting_with_linked_hand_entry_requires_manual_basis(wri
     assert preview["blocked"] and preview["rows"][0]["resolution"] == "review"
 
 
+@pytest.mark.parametrize("field", ["scope", "basis", "currency", "amount", "line_no"])
+def test_incomplete_candidate_cannot_bypass_linked_manual_cost(writer, field):
+    assert write(writer).status_code == 201
+    orders = source("orders", "json")
+    proposal = post(writer, ROOT + "/preview", **orders).json()
+    assert post(writer, ROOT + "/confirm", **orders, links=[1], token=proposal["token"]).status_code == 201
+    complete = cost("ERP 合成文件", "1450")
+    rows = json.loads(b64decode(complete["content"]))
+    rows[0][field] = None
+    body = dict(complete, content=b64encode(json.dumps(rows).encode()).decode())
+    report = post(writer, ROOT + "/preview", **body).json()
+    if field in ("amount", "line_no"):
+        assert not report["blocked"]
+        assert post(writer, ROOT + "/confirm", **body, token=report["token"]).status_code == 201
+        body = complete
+        report = post(writer, ROOT + "/preview", **body).json()
+    assert report["blocked"] and "手录成本" in report["rows"][0]["reason"]
+    assert post(writer, ROOT + "/confirm", **body, token=report["token"], reason="补齐").status_code == 400
+
+
 def test_cost_resolution_records_evidence_and_version(writer):
     seed(writer, source("orders"))
     seed(writer, cost("手工台账", "1400"))
@@ -94,6 +114,33 @@ def test_cost_resolution_records_evidence_and_version(writer):
         item, = writer.get(ROOT, dict(SCOPE, version=version, kind="fees")).json()["items"]
         values.append(item["values"]["amount"])
     assert values == ["1400", "1450"]
+    adopted, = writer.get(ROOT, dict(SCOPE, source="合成 ERP 回放")).json()["items"]
+    assert adopted["candidate_source"] == "合成 ERP 回放"
+    assert adopted["candidate_record_id"] == "O1-cost"
+    assert now["cases"][0]["successor_id"] == adopted["id"]
+    assert now["cases"][0]["decided_by"] and now["cases"][0]["decided_at"]
+    exported = writer.get(ROOT + "/export", dict(SCOPE, kind="fees")).content.decode("utf-8-sig")
+    assert "candidate_source" in exported and "合成 ERP 回放" in exported
+
+
+def test_cost_first_and_equal_amount_then_correction(writer):
+    assert write(writer).status_code == 201
+    seed(writer, cost("合成 ERP 文件", "1450"))
+    data = source("orders", "json")
+    report = post(writer, ROOT + "/preview", **data).json()
+    assert report["blocked"] and "手录成本" in report["rows"][0]["reason"]
+    assert post(writer, ROOT + "/confirm", **data, token=report["token"], links=[1]).status_code == 400
+    fixed = cost("合成 ERP 文件", "1400")
+    report = post(writer, ROOT + "/preview", **fixed).json()
+    assert post(writer, ROOT + "/confirm", **fixed, token=report["token"], reason="合成单据").status_code == 201
+    report = post(writer, ROOT + "/preview", **data).json()
+    assert post(writer, ROOT + "/confirm", **data, token=report["token"], links=[1]).status_code == 201
+    mismatch = cost("合成 ERP 文件", "1450")
+    report = post(writer, ROOT + "/preview", **mismatch).json()
+    assert report["blocked"] and report["rows"][0]["resolution"] == "review"
+    assert post(writer, ROOT + "/confirm", **mismatch, token=report["token"], reason="更正").status_code == 400
+    assert post(writer, QUALITY + "/review", **mismatch, token=report["token"], line=1).status_code == 200
+    assert read(writer)["cases"][0]["state"] == "pending"
 
 
 @pytest.mark.django_db(transaction=True)

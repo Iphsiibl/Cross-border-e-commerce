@@ -157,6 +157,12 @@ class _Plan:
         return _digest([self.rows, [(line, target.pk) for line, target in self.targets.items()]])
 
 
+def _cost_differs(values, manual):
+    return (manual and manual.get("cost") and manual.get("cost_currency") and values.get("amount")
+            and (values.get("currency") != manual["cost_currency"]
+                 or to_decimal(values["amount"]) != to_decimal(manual["cost"])))
+
+
 def _prepare(request, shop: Shop, payload: dict) -> _Plan:
     scope = request.platform_scope
     for key in ("source", "kind", "fmt", "period", "filename", "content"):
@@ -198,11 +204,19 @@ def _prepare(request, shop: Shop, payload: dict) -> _Plan:
             inputs = order.manual.inputs
             if inputs.get("cost") and inputs.get("cost_currency"):
                 manual_costs[order.values.get("order_no"), order.values.get("line_no")] = inputs
+    existing_costs = {}
+    if kind == "orders":
+        for fee in _current(shop, version).filter(batch__kind="fees", batch__period=payload["period"],
+                                                  linked__isnull=True):
+            if fee.values.get("fee_type") == "cost":
+                key = (fee.values.get("order_no"), fee.values.get("line_no"))
+                existing_costs.setdefault(key, []).append(fee.values)
     for row in result.rows:
         if any("超出授权范围" in e for e in row.errors) or (not demo and _sample(row.raw, row.values, examples)):
             raise _denied()
         rid = row.values.get("record_id")
         resolution = ""
+        manual_conflict = False
         reason = row.reason
         if (row.values.get("rate_date"), row.values.get("direction")) in rates:
             reason = "同日同币对汇率不一致，请核对双方依据"
@@ -218,11 +232,21 @@ def _prepare(request, shop: Shop, payload: dict) -> _Plan:
                         blocked, resolution, reason = True, "", "币种不同，须核对原币和来源。"
                     elif target.values.get("amount") != row.values.get("amount"):
                         blocked, resolution, reason = True, "review", "同一费用的来源金额不一致，需送交复核。"
-        if (kind == "fees" and row.status == "new" and row.values.get("fee_type") == "cost"
-                and (manual := manual_costs.get((row.values.get("order_no"), row.values.get("line_no"))))):
-            if (row.values["currency"] != manual["cost_currency"]
-                    or to_decimal(row.values["amount"]) != to_decimal(manual["cost"])):
+        key = (row.values.get("order_no"), row.values.get("line_no"))
+        target = targets.get(row.line)
+        if kind == "orders" and isinstance(target, Record):
+            if any(_cost_differs(values, target.inputs) for values in existing_costs.get(key, ())):
+                blocked, resolution, reason = True, "", "已导入费用与手录成本不一致，须先核对原值。"
+        if (kind == "fees" and not row.errors and row.values.get("fee_type") == "cost"
+                and _cost_differs(row.values, manual_costs.get(key))):
+            if row.status in ("new", "incomplete") or (resolution == "correct" and target.status != "new"):
                 blocked, reason = True, "与关联的手录成本不一致。请先导入手工费用原值与依据，再送交候选复核。"
+            elif resolution == "correct":
+                if row.values.get("currency") != target.values.get("currency"):
+                    blocked, resolution, reason = True, "", "与手录成本币种不符，须核对原币和来源。"
+                elif row.values["amount"] != target.values.get("amount"):
+                    blocked, resolution, reason = True, "review", "更正金额与手录成本不符，需送交复核。"
+                    manual_conflict = True
         if row.errors or (row.status == "conflict" and not resolution):
             blocked = True
         if row.status != "duplicate" and rid in seen:
@@ -231,7 +255,7 @@ def _prepare(request, shop: Shop, payload: dict) -> _Plan:
         rows.append({
             "line": row.line, "raw": row.raw, "values": row.values, "status": row.status,
             "errors": list(row.errors), "missing": list(row.missing), "reason": reason,
-            "resolution": resolution,
+            "resolution": resolution, "manual_conflict": manual_conflict,
             "matches": [{"source": m.source, "values": m.values} for m in row.matches],
         })
     binding = _digest([
@@ -349,6 +373,7 @@ def _batch(batch):
 
 def _item(entry):
     batch = entry.batch
+    approved = getattr(entry, "approved_conflict", None)
     return {
         "id": entry.pk, "batch_id": batch.pk, "version": batch.version, "source": batch.source,
         "kind": batch.kind, "period": batch.period, "record_id": entry.record_id, "line": entry.line,
@@ -356,6 +381,10 @@ def _item(entry):
         "observed_at": batch.observed_at.isoformat(), "actor": batch.actor, "time": batch.time.isoformat(),
         "status": entry.status, "values": entry.values, "raw": entry.raw, "reason": entry.reason,
         "previous_id": entry.previous_id, "manual_id": entry.manual_id, "linked_id": entry.linked_id,
+        "candidate_source": approved.source if approved else None,
+        "candidate_record_id": approved.values["record_id"] if approved else None,
+        "decided_by": approved.decided_by if approved else None,
+        "decided_at": approved.decided_at.isoformat() if approved else None,
     }
 
 
@@ -389,10 +418,14 @@ def history(request, filters: dict[str, str]) -> dict:
         entries = _current(shop, version)
         if filters.get("status") != "linked":
             entries = entries.filter(linked__isnull=True)
-    for key in ("source", "kind", "period"):
+    if "source" in filters:
+        source = filters["source"]
+        adopted = Entry.objects.filter(approved_conflict__source=source, batch__shop=shop)
+        batches = batches.filter(Q(source=source) | Q(pk__in=adopted.values("batch_id")))
+    for key in ("kind", "period"):
         if key in filters:
             batches = batches.filter(**{key: filters[key]})
-    entries = entries.filter(batch__in=batches).order_by("batch__version", "line")
+    entries = entries.filter(batch__in=batches).select_related("approved_conflict").order_by("batch__version", "line")
     if "status" in filters:
         entries = entries.filter(status=filters["status"])
     items = []

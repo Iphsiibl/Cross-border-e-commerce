@@ -11,6 +11,7 @@ from imports.files import FIELDS
 _METADATA = (
     "id", "batch_id", "version", "source", "kind", "period", "record_id", "line", "file_id",
     "template_version", "observed_at", "actor", "time", "status", "reason", "previous_id", "manual_id", "linked_id",
+    "candidate_source", "candidate_record_id", "decided_by", "decided_at",
 )
 _VALUES = tuple(dict.fromkeys(
     field for fields in FIELDS.values() for field in fields if field not in _METADATA

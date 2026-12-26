@@ -98,6 +98,9 @@ onBeforeUnmount(actions.clear)
           <p class="muted">
             数据集 V{{ item.version }} · {{ item.rule_version ? '来源规则 V' + item.rule_version : '当时未配置权威来源' }}
           </p>
+          <p v-if="item.candidate_record_id" class="muted">候选记录 {{ item.candidate_record_id }} · 第 {{ item.line }} 行
+            · 文件 {{ item.candidate_file_id }}</p>
+          <p v-if="item.decided_by">复核人 {{ item.decided_by }} · {{ item.decided_at }}</p>
           <template v-if="item.state === 'pending' && writer">
             <label class="reason">复核依据
               <input v-model="evidence[item.id]" :disabled="busy" placeholder="填写原始单据编号及核对结论">

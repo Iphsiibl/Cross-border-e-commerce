@@ -274,6 +274,8 @@ onBeforeUnmount(actions.clearFile)
             <span>{{ historyStatuses[item.status] }} · 批次 #{{ item.batch_id }} · V{{ item.version }}</span>
           </div>
           <div>{{ item.source }} · 第 {{ item.line }} 行 · 明细 #{{ item.id }}</div>
+          <div v-if="item.candidate_source">采纳来源 · {{ item.candidate_source }} · {{ item.candidate_record_id }}
+            · {{ item.decided_by }} · {{ item.decided_at }}</div>
           <details>
             <summary>标准值与来源</summary>
             <p>文件 {{ item.file_id }} · 模板 {{ item.template_version }}</p>

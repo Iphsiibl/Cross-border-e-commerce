@@ -87,7 +87,7 @@ export function canReview({ preview, pending }, form, line) {
   if (row?.status !== 'conflict' || row.resolution !== 'review' || row.errors.length ||
       row.missing.length || row.matches.length !== 1) return false
   const other = row.matches[0]
-  return other.source !== form.source.trim() && hasText(row.values.currency) &&
+  return (other.source !== form.source.trim() || row.manual_conflict === true) && hasText(row.values.currency) &&
     row.values.currency === other.values.currency && hasText(row.values.amount) && hasText(other.values.amount)
 }
 

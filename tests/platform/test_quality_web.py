@@ -2,6 +2,22 @@
 from test_workbench_web import WEB, check_js
 
 
+def test_same_source_manual_conflict_and_candidate_trace():
+    check_js("""
+        import { canReview } from './imports.js'
+        const row={line:1,status:'conflict',resolution:'review',manual_conflict:true,errors:[],missing:[],
+            matches:[{source:'费用',values:{amount:'1400',currency:'CNY'}}],values:{amount:'1450',currency:'CNY'}}
+        const state={preview:{blocked:true,token:'proof',rows:[row]}}
+        const form={source:'费用',kind:'fees'}
+        assert.equal(canReview(state,form,1),true)
+        row.manual_conflict=false
+        assert.equal(canReview(state,form,1),false)
+    """)
+    for view in ("QualityView", "ImportView"):
+        content = (WEB / f"views/{view}.vue").read_text("utf8")
+        assert "candidate_record_id" in content and "decided_by" in content
+
+
 def test_593_local_quality_api_and_scope_bound_components():
     check_js("""
         import { api } from './api.js'

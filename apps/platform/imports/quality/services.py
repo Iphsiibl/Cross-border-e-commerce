@@ -73,6 +73,9 @@ def _case(case):
         "currency": case.values["currency"], "original_source": case.entry.batch.source,
         "candidate_source": case.source, "rule_version": case.rule.version if case.rule_id else 0,
         "state": case.state, "reason": case.reason, "version": case.decided_version or case.version,
+        "candidate_record_id": case.values["record_id"], "candidate_file_id": case.file_id,
+        "line": case.line, "successor_id": case.successor_id, "decided_by": case.decided_by,
+        "decided_at": case.decided_at.isoformat() if case.decided_at else None,
     }
 
 
@@ -190,7 +193,7 @@ def review(request, data):
     entry = ledger._current(shop, plan.version).filter(
         pk=target.pk, batch__kind="fees", batch__period=period, linked__isnull=True,
     ).first()
-    if not entry or entry.batch.source == data["source"]:
+    if not entry or (entry.batch.source == data["source"] and not row.get("manual_conflict")):
         raise _stale()
     _verify_cost(entry, row["values"])
     current = _latest(shop, _COST)
