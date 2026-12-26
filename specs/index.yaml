@@ -202,7 +202,7 @@ tasks:
       对照 T1 和 T2 跨重启导出，核对证据与人工关闭，验证未分配、重复退款、并发复核及越权。
   T-803:
     title: 证据调查、告警和 M1 断网联合验收
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-599]
     depends_on: [T-802]
     write_scope:
@@ -221,6 +221,10 @@ tasks:
       - tests/platform/test_operations_summary_web.py
       - tests/platform/test_offline_milestone.py
       - tests/platform/verify_offline_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 d33ef12，各分支独立复验后合入，176871a 补充部署说明。ACC-599 调查仅对授权财务开放，按同一快照查询订单、汇率及结算，分列事实、引用、推测与待补证据。回放仅能排序受控工具，无据归因、伪造参数、超时、跨店、撤权和并发更正反例通过。复算及同步统计按授权过滤，核对资源异常、失败和超时告警。回放按工作区预留次数，8 线程争 2 次和 3 进程争 1 次均未越限，双财务同查只调用 1 次且复核状态未变。
+      独立复验调查 7、运维 8、页面 18 项。主树与独立集成树各通过 22 项，复核树未构建静态资源的 WhiteNoise 提示在主树构建后消失。npm --prefix apps/platform/web run build 通过，入口 1030.41 kB 超过提示阈值，Django check 与 makemigrations --check --dry-run 无异常。python -m pytest -q 全仓离线 4308 项通过，说明更新后另验断网及部署 55 项。
+      python tests/platform/verify_offline_stack.py 断网联合通过。五个服务仅接两张内部网络且无宿主端口映射，从空白 PostgreSQL 建号、切换身份、单笔 300.00 与缺汇率反例、三格式导入、质量与 200 笔回放（五类各 40）、三类取证、告警、并发复核、双锁期、重启、备份回切和重新核权。T1 预期 820.00 实际 830.00，T2 双侧 820.00，贡献利润均为 380.00，贡献率 36.19%。重启后两版五表 CSV 与 Excel 逐格相符，恢复后复跑、历史链和越权拒绝通过。另以本机 Edge 同源核验财务操作、调查、下载与管理员运维。临时实例与卷已回收。合成验收通过，现有实例无可核验的同一账号店仓双授权，ERP 真实联调及完整账期未验证。无独立实账底稿，Q-224 实账分摊与跨期归属未定。模型实际调用关闭，仅受控回放验证，无真实费用验证。
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
