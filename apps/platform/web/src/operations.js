@@ -10,6 +10,11 @@ export const stepNames = {
 }
 export const logNames = { ok: '完成', missing_rate: '缺少历史汇率来源', failed: '复算失败' }
 export const operations = { preview: '预览', save: '保存', revise: '修订' }
+export const modelStatuses = Object.freeze({
+  configured: '已配置，待验证',
+  verified: '本机曾通过合成验证',
+  unavailable: '配置或验证不可用',
+})
 
 export function canOperate(identity) {
   return Array.isArray(identity?.actions) && identity.actions.includes('operations')
@@ -55,6 +60,7 @@ function summaryProjection({ interfaces, tasks, model, alerts }) {
     return { total: count(total), failed: count(failed), timeouts: count(timeouts), average_ms }
   }
   const { success_rate } = interfaces
+  const deepseek = Object.hasOwn(model, 'deepseek') && keyOf(modelStatuses, model.deepseek)
   if (typeof model.enabled !== 'boolean' || !Array.isArray(alerts) || !alerts.every(isText) ||
       (success_rate !== null && (!isText(success_rate) || !/^\d+(\.\d+)?%$/.test(success_rate)))) throw new Error()
   return {
@@ -62,6 +68,7 @@ function summaryProjection({ interfaces, tasks, model, alerts }) {
     model: {
       enabled: model.enabled, calls: count(model.calls), limit: count(model.limit),
       used: count(model.used), denied: count(model.denied), timeouts: count(model.timeouts),
+      ...(deepseek ? { deepseek } : {}),
     },
   }
 }

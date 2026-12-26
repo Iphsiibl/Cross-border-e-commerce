@@ -1,4 +1,6 @@
 <script setup>
+import { modelStatuses } from '../operations'
+
 defineProps({ summary: Object })
 const groups = { interfaces: '复算接口', tasks: '同步任务' }
 </script>
@@ -32,10 +34,16 @@ const groups = { interfaces: '复算接口', tasks: '同步任务' }
       </div>
     </div>
     <div class="panel-header">
-      <h2>模型预算</h2>
+      <h2>模型 API</h2>
+      <strong>{{ modelStatuses[summary.model.deepseek] ?? '未配置' }}</strong>
+    </div>
+    <p><strong>DeepSeek · deepseek-flash</strong></p>
+    <p class="muted">本页只展示本机配置和历史验证状态，不会自动调用模型，也不会发送业务数据。</p>
+    <div class="panel-header">
+      <h2>回放预算</h2>
       <strong>{{ summary.model.enabled ? '回放已启用' : '回放已关闭' }}</strong>
     </div>
-    <p class="muted">当前工作区在追踪卷中累计的回放次数。预算按次预留，超时统计回放超时异常。这里不计算模型费用。</p>
+    <p class="muted">额度仅用于当前工作区的本地回放，按次预留。模型 API 的实际调用预算和费用另计。</p>
     <dl class="budget">
       <div><dt>回放调用</dt><dd>{{ summary.model.calls }} 次</dd></div>
       <div><dt>已用 / 额度</dt><dd>{{ summary.model.used }} / {{ summary.model.limit }} 次</dd></div>
