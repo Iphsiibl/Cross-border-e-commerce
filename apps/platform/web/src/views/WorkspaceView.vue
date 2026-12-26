@@ -1,126 +1,197 @@
 <script setup>
-import { defineAsyncComponent, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
+import { canSwitch, loadWorkbench, localTarget, openSession } from '../workbench'
 
-// 登录后标明当前身份、当前工作区、店铺与来源。
-// 全部取自服务端会话的返回，不从页面或浏览器推断。
-const props = defineProps({
-  identity: {
-    type: Object,
-    required: true,
-  },
-})
+const props = defineProps({ identity: { type: Object, required: true } })
 const emit = defineEmits(['logged-out'])
-const busy = ref(false)
 const AccountManager = defineAsyncComponent(() => import('./AccountManager.vue'))
-const manager = props.identity.actions.includes('manage')
-const includeDisabled = ref(false)
-let sequence = 0
+const OrderEntry = defineAsyncComponent(() => import('./OrderEntry.vue'))
+const state = reactive(openSession(props.identity))
+const identity = computed(() => state.identity)
+const manager = computed(() => identity.value.actions.includes('manage'))
+const choices = computed(() => {
+  const actor = identity.value.actor
+  if (!actor || state.identities.some(item => item.username === actor)) return state.identities
+  return [...state.identities, { username: actor, role_label: '原登录身份' }]
+})
+const selectedShop = computed(() =>
+  state.board?.shops.find(shop => shop.code === state.board.shop) || identity.value.shop)
+const busy = ref(false)
+const sections = [
+  ['recent', '最近复算', '暂无已保存的复算记录'],
+  ['incomplete', '待补数据', '暂无需要补充的数据'],
+]
 
-// 本工作区的读取面：店铺集合、账号集合与账号计数都由服务端按会话绑定的工作区
-// 过滤后返回。页面不传工作区编号，也不提供切换到其他工作区或演示身份的入口。
-const shops = ref([])
-const accounts = ref([])
-const accountTotal = ref(0)
-const scopeError = ref('')
+function load(change) {
+  return loadWorkbench(state, api, change)
+}
 
-async function loadScope() {
-  const token = ++sequence
-  scopeError.value = ''
-  shops.value = []
-  accounts.value = []
-  accountTotal.value = 0
+async function refresh() {
+  // 重新读取服务端会话，其他标签页的身份变更或撤权也能生效。
+  busy.value = true
+  state.sequence++
+  state.board = state.accounts = state.detail = null
+  state.manual = false
+  state.identities = []
+  state.error = ''
   try {
-    const [shopResult, accountResult] = await Promise.all([
-      api.shops(), api.accounts(includeDisabled.value),
-    ])
-    if (token !== sequence) return
-    if (!shopResult.ok || !accountResult.ok) {
-      scopeError.value = shopResult.data.detail || accountResult.data.detail || '读取工作区失败。'
-      return
-    }
-    shops.value = shopResult.data.items
-    accounts.value = accountResult.data.items
-    accountTotal.value = accountResult.data.total
+    const result = await api.session()
+    if (!result.ok) return emit('logged-out')
+    if (result.data.username !== identity.value.username) state.includeDisabled = false
+    state.identity = result.data
+    await load()
   } catch {
-    if (token === sequence) scopeError.value = '读取工作区失败，请刷新后重试。'
+    state.error = '会话读取失败，请刷新后重试。'
+  } finally {
+    busy.value = false
   }
 }
 
 async function onLogout() {
   busy.value = true
-  const result = await api.logout()
-  busy.value = false
-  if (result.ok) {
+  try {
+    const result = await api.logout()
+    if (!result.ok) throw new Error()
     ElMessage.success('已退出，旧会话已失效。')
     emit('logged-out')
+  } catch {
+    ElMessage.error('退出失败，请重试。')
+  } finally {
+    busy.value = false
   }
 }
 
-onMounted(loadScope)
+async function openNotice(item) {
+  const token = state.sequence
+  const target = localTarget(item.target)
+  if (!target) return
+  try {
+    const result = await api.readNotification(item.id)
+    if (token !== state.sequence) return
+    if (!result.ok) return refresh()
+    item.read = result.data.read
+    // 只处理已登记的本地锚点，不允许通知内容触发外部导航。
+    window.location.hash = target
+    const id = target.split('/')[1]
+    const record = id && [...state.board.recent, ...state.board.incomplete]
+      .find(row => String(row.id) === id)
+    state.detail = record || { title: item.title, location: id ? '记录 ' + id :
+      (target === '#backup' ? '备份与恢复' : '运维与追踪') }
+  } catch {
+    ElMessage.error('通知读取失败，请重新加载。')
+  }
+}
+
+function changeScope(change) {
+  if (window.location.hash) history.replaceState(null, '', window.location.pathname)
+  load(change)
+}
+
+onMounted(() => load())
 </script>
 
 <template>
-  <el-card class="panel">
-    <template #header>
-      <div class="panel-header">
-        <span>当前会话</span>
-        <el-button type="danger" plain :loading="busy" @click="onLogout">退出</el-button>
+  <section class="workspace" :aria-busy="state.pending || busy">
+    <div class="panel-header workspace-top">
+      <h1>工作台</h1>
+      <div>
+        <el-button :disabled="state.pending || busy" @click="refresh">刷新</el-button>
+        <el-button :disabled="busy" @click="onLogout">退出</el-button>
       </div>
-    </template>
-    <el-descriptions :column="1" border>
-      <el-descriptions-item label="当前身份">
-        <span class="identity-value">{{ props.identity.role_label }}</span>
-        <span>（{{ props.identity.username }}）</span>
-      </el-descriptions-item>
-      <el-descriptions-item label="当前工作区">
-        <span class="identity-value">{{ props.identity.workspace.kind_label }}</span>
-        <span>（{{ props.identity.workspace.code }} · {{ props.identity.workspace.display_name }}）</span>
-      </el-descriptions-item>
-      <el-descriptions-item label="店铺">
-        <span class="identity-value">{{ props.identity.shop.code || '未授权' }}</span>
-      </el-descriptions-item>
-      <el-descriptions-item label="来源">
-        <span class="identity-value">{{ props.identity.source }}</span>
-      </el-descriptions-item>
-      <el-descriptions-item v-if="identity.shop.code" label="站点">{{ props.identity.shop.site }}</el-descriptions-item>
-      <el-descriptions-item v-if="identity.shop.code" label="时区">{{ props.identity.shop.timezone }}</el-descriptions-item>
-      <el-descriptions-item v-if="identity.shop.code" label="币种">{{ props.identity.shop.currency }}</el-descriptions-item>
-    </el-descriptions>
-  </el-card>
-
-  <el-card class="panel">
-    <template #header>本工作区的店铺与账号</template>
-    <el-alert
-      v-if="scopeError"
-      type="error"
-      :closable="false"
-      :title="scopeError"
-      show-icon
-      style="margin-bottom: 16px"
-    />
-    <div class="panel-header">
-      <el-checkbox v-model="includeDisabled" @change="loadScope">显示已停用账号</el-checkbox>
-      <el-button link type="primary" @click="loadScope">刷新</el-button>
     </div>
-    <template v-if="!scopeError">
-    <el-descriptions :column="2" border>
-      <el-descriptions-item label="店铺数">{{ shops.length }}</el-descriptions-item>
-      <el-descriptions-item label="启用账号数">{{ accountTotal }}</el-descriptions-item>
-    </el-descriptions>
-    <el-table :data="shops" size="small" style="margin-top: 16px">
-      <el-table-column prop="code" label="店铺编号" />
-      <el-table-column prop="display_name" label="显示名" />
-      <el-table-column prop="site" label="站点" />
-      <el-table-column prop="currency" label="币种" />
-    </el-table>
-    <AccountManager v-if="manager" :identity="identity" :accounts="accounts" @refresh="loadScope" />
-    <el-table v-else :data="accounts" size="small" style="margin-top: 16px">
-      <el-table-column prop="username" label="账号标识" />
-      <el-table-column prop="role_label" label="角色" />
-      <el-table-column prop="shop" label="绑定店铺" />
-    </el-table>
+    <header class="session-band">
+      <div>
+        <span class="meta">当前工作区 · {{ identity.workspace.kind_label }}</span>
+        <strong>{{ identity.workspace.display_name }}</strong>
+        <small>{{ identity.workspace.code }} · 来源 {{ identity.source }}</small>
+      </div>
+      <div>
+        <span class="meta">当前身份 · {{ identity.role_label }}</span>
+        <select v-if="canSwitch(identity) && choices.length" :value="identity.username"
+          aria-label="演示身份" :disabled="busy || state.pending"
+          @change="changeScope({ username: $event.target.value })">
+          <option v-for="choice in choices" :key="choice.username" :value="choice.username">
+            {{ choice.username }} · {{ choice.role_label }}
+          </option>
+        </select>
+        <strong v-else>{{ identity.username }}</strong>
+        <small>实际操作者 {{ identity.actor || identity.username }}</small>
+      </div>
+      <div v-if="state.board">
+        <span class="meta">店铺 · {{ state.board.shop ? '当前范围' : '未选择范围' }}</span>
+        <select v-if="state.board.shops.length" :value="state.board.shop || ''" aria-label="店铺"
+          :disabled="busy || state.pending" @change="changeScope({ shop: $event.target.value })">
+          <option disabled value="">请选择店铺</option>
+          <option v-for="shop in state.board.shops" :key="shop.code" :value="shop.code">
+            {{ shop.code }}{{ shop.display_name !== shop.code ? ' · ' + shop.display_name : '' }}
+          </option>
+        </select>
+        <strong v-else>{{ identity.shop.code || '未授权' }}</strong>
+        <small v-if="state.board.shop">
+          {{ [selectedShop.site, selectedShop.timezone, selectedShop.currency].filter(Boolean).join(' · ') }}
+        </small>
+        <small v-else>默认店铺标注不代表业务授权</small>
+      </div>
+    </header>
+
+    <el-alert v-if="state.error" type="error" :title="state.error" :closable="false" show-icon />
+    <div v-else-if="!state.board" role="status" class="surface muted">正在读取工作台…</div>
+    <OrderEntry v-else-if="state.manual" :shop="state.board.shop" :kind="identity.workspace.kind"
+      @close="state.manual = false" />
+    <template v-else>
+      <div class="board-grid">
+        <section v-for="[key, title, empty] in sections" :key="key" class="surface">
+          <div class="panel-header">
+            <h2>{{ title }}</h2>
+            <el-button :type="key === 'recent' ? 'primary' : 'default'"
+              @click="state.detail = null; state.manual = true">手工录入</el-button>
+          </div>
+          <p v-if="!state.board[key].length" class="empty">{{ empty }}</p>
+          <button v-for="row in state.board[key]" :key="row.id" class="board-row" @click="state.detail = row">
+            <span>{{ row.order_id }} · {{ row.sku }}</span><span class="muted">{{ row.time }}</span>
+          </button>
+        </section>
+        <section class="surface">
+          <h2>失败原因</h2>
+          <p v-if="!state.board.failures.length" class="empty">暂无失败记录</p>
+          <div v-for="item in state.board.failures" :key="item.id" class="board-row">
+            <span>{{ item.reason }}</span><time class="muted">{{ item.time }}</time>
+          </div>
+        </section>
+        <section class="surface">
+          <h2>本地通知</h2>
+          <p v-if="!state.board.notifications.length" class="empty">暂无本地通知</p>
+          <button v-for="item in state.board.notifications" :key="item.id" class="board-row"
+            :disabled="!localTarget(item.target)" @click="openNotice(item)">
+            <span><strong v-if="!item.read" class="unread">未读</strong>{{ item.title }}</span>
+            <time class="muted">{{ item.time }}</time>
+          </button>
+        </section>
+      </div>
+      <el-dialog v-if="state.detail" :model-value="true" width="min(94vw, 480px)"
+        :title="state.detail.title || '复算记录'" @close="state.detail = null">
+        <p v-if="state.detail.location">{{ state.detail.location }}</p>
+        <p v-else>{{ state.detail.order_id }} · {{ state.detail.sku }} · {{ state.detail.time }}</p>
+      </el-dialog>
+      <section v-if="state.accounts" class="surface">
+        <div class="panel-header">
+          <h2>本工作区的店铺与账号</h2>
+          <el-checkbox v-model="state.includeDisabled" @change="refresh">显示已停用账号</el-checkbox>
+        </div>
+        <p class="muted">已授权店铺 {{ state.board.shops.length }} · 启用账号 {{ state.accounts.total }}</p>
+        <el-table v-if="state.board.shops.length" :data="state.board.shops" size="small">
+          <el-table-column prop="code" label="店铺编号" />
+          <el-table-column prop="display_name" label="显示名" />
+        </el-table>
+        <AccountManager v-if="manager" :identity="identity" :accounts="state.accounts.items" @refresh="refresh" />
+        <el-table v-else :data="state.accounts.items" size="small">
+          <el-table-column prop="username" label="账号标识" />
+          <el-table-column prop="role_label" label="角色" />
+          <el-table-column prop="shop" label="绑定店铺" />
+        </el-table>
+      </section>
     </template>
-  </el-card>
+  </section>
 </template>
