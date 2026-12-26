@@ -15,7 +15,8 @@ from accounts.http import (
     protected,
     read_payload as _read_payload,
 )
-from accounts.models import WorkspaceMembership
+from accounts import grants
+from audit.models import AuthorizationEvent
 from workspaces.services import WorkspaceNotConfigured
 
 
@@ -115,66 +116,79 @@ def account_collection(request):
     if request.method == "GET":
         return _list_accounts(request)
     if request.method == "POST":
-        return _create_account(request)
+        return _write_account(request, "create")
     return _error("method_not_allowed", "不支持的请求方法。", 405)
 
 
 def _list_accounts(request):
     scope = request.platform_scope
-    include_disabled = str(request.GET.get("include_disabled") or "").strip().lower() in {
-        "1",
-        "true",
-        "yes",
-        "on",
-    }
-    memberships = (
-        WorkspaceMembership.objects.filter(workspace=scope.workspace, is_active=True)
-        .select_related("account", "account__user", "shop")
-        .order_by("account_id")
-    )
-    items: list[dict] = []
-    enabled_total = 0
-    for membership in memberships:
-        account = membership.account
-        if not account.is_active:
-            if not include_disabled:
-                continue
-        else:
-            enabled_total += 1
-        items.append(
-            {
-                "username": account.user.username,
-                "role": membership.role,
-                "role_label": membership.role_label,
-                "workspace": membership.workspace.code,
-                "shop": membership.shop.code,
-                "enabled": account.is_active,
-            }
-        )
-    return _json({"items": items, "total": enabled_total})
+    manager = grants.is_manager(scope)
+    allowed = None if manager else set(grants.visible_shops(scope).values_list("code", flat=True))
+    if not manager and not allowed:
+        return _error("scope_denied", "缺少店铺授权。", 403)
+    include_disabled = request.GET.get("include_disabled", "").lower() in {"1", "true", "yes", "on"}
+    items = [grants.describe(m, manager=manager, allowed=allowed) for m in grants.members(scope)]
+    enabled = [item for item in items if item["enabled"]]
+    return _json({"items": items if include_disabled else enabled, "total": len(enabled)})
 
 
-def _create_account(request):
+@require_GET
+@protected
+def account_detail(request, username):
     scope = request.platform_scope
+    member = grants.members(scope).filter(account__user__username=username).first()
+    if not member:
+        return _error("account_denied", "无法访问该账号。", 403)
+    manager = grants.is_manager(scope)
+    allowed = None if manager else set(grants.visible_shops(scope).values_list("code", flat=True))
+    return _json(grants.describe(member, manager=manager, allowed=allowed))
+
+
+@require_GET
+@protected
+def grant_options(request):
+    scope = request.platform_scope
+    if not grants.is_manager(scope):
+        return _error("role_not_permitted", "缺少管理权限。", 403)
+    # 配置目录只提供本工作区的编号，不赋予业务明细访问权。
+    return _json({
+        "shops": list(scope.workspace.shops.values_list("code", flat=True)),
+        "warehouses": list(scope.workspace.warehouses.values_list("code", flat=True)),
+    })
+
+
+@require_GET
+@protected
+def account_audit(request, username):
+    scope = request.platform_scope
+    if not grants.is_manager(scope):
+        return _error("role_not_permitted", "缺少管理权限。", 403)
+    if not grants.members(scope).filter(account__user__username=username).exists():
+        return _error("account_denied", "无法访问该账号。", 403)
+    items = AuthorizationEvent.objects.filter(workspace=scope.workspace, object_id=username).values(
+        "actor", "time", "object_id", "action", "version", "success", "reason",
+    )
+    return _json({"items": list(items)})
+
+
+@require_POST
+@protected
+def update_account(request, username, action):
+    return _write_account(request, action, username)
+
+
+def _write_account(request, action, username=None):
     try:
         payload = _read_payload(request)
+        if username is None:
+            name = payload.get("username")
+            username = name.strip() if isinstance(name, str) else ""
+        result = grants.mutate(request.platform_scope, action, username, payload)
     except BadRequest as exc:
         return _error("invalid_input", str(exc), 400)
-    try:
-        result = services.create_account(
-            scope,
-            username=str(payload.get("username") or ""),
-            password=str(payload.get("password") or ""),
-            role=str(payload.get("role") or ""),
-            shop_code=str(payload.get("shop_code") or ""),
-        )
-    except services.RoleNotPermitted as exc:
-        return _error("role_not_permitted", str(exc), 403)
-    except services.DuplicateAccount as exc:
-        return _error("account_exists", str(exc), 409)
-    except services.InvalidSetup as exc:
-        return _error("invalid_input", "输入不合法。", 400, errors=exc.errors)
-    return _json(result.to_payload(), status=201)
+    except grants.Rejected as exc:
+        return _error(exc.code, str(exc), exc.status)
+    return _json(result, status=201 if action == "create" else 200)
 
 
 @require_POST

@@ -103,11 +103,7 @@ class Shop(models.Model):
 
 
 class Warehouse(models.Model):
-    """仓库。
-
-    本任务只落地「工作区隔离的读取面」：仓库记录按工作区隔离读取，
-    平台不预置任何仓库记录，仓库与店仓的授权由后续任务交付。
-    """
+    """仓库编号在工作区内唯一，明细按店仓组合授权。"""
 
     workspace = models.ForeignKey(
         Workspace, related_name="warehouses", on_delete=models.CASCADE, verbose_name="工作区"

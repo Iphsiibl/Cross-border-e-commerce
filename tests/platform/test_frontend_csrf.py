@@ -29,6 +29,11 @@ await mod.api.setup({ username: 'u', password: 'p' })
 await mod.api.login({ username: 'u', password: 'p' })
 await mod.api.logout()
 await mod.api.session()
+await mod.api.createAccount({ username: 'test' })
+await mod.api.updateGrants('joe+sam', { revision: 1 })
+await mod.api.disableAccount('joe+sam', 2)
+await mod.api.audit('joe+sam')
+if (calls.at(-1).path !== '/api/accounts/joe%2Bsam/audit') process.exit(1)
 let failed = 0
 for (const call of calls) {
   const method = String(call.init.method || 'GET').toUpperCase()

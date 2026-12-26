@@ -1,5 +1,4 @@
-// 同源接口调用。请求体只提交账号标识、口令与工作区类型，
-// 不提交角色、工作区或店铺：这些只由服务端会话决定。
+// 同源接口。配置目标账号时只提交目标授权，操作者始终来自服务端会话。
 const CSRF_COOKIE = 'platform_csrftoken'
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
@@ -43,6 +42,13 @@ export const api = {
   // 本工作区的读取面：店铺集合、账号集合与汇总数都按服务端会话的工作区过滤。
   // 页面不传工作区编号，也不提供切换到其他工作区的入口。
   shops: () => request('/api/shops'),
-  accounts: () => request('/api/accounts'),
+  accounts: (all = false) => request('/api/accounts' + (all ? '?include_disabled=1' : '')),
+  grantOptions: () => request('/api/grant-options'),
+  createAccount: body => request('/api/accounts', { method: 'POST', body }),
+  updateGrants: (user, body) => request('/api/accounts/' + encodeURIComponent(user) + '/grants',
+    { method: 'POST', body }),
+  disableAccount: (user, revision) => request('/api/accounts/' + encodeURIComponent(user) + '/disable',
+    { method: 'POST', body: { revision } }),
+  audit: user => request('/api/accounts/' + encodeURIComponent(user) + '/audit'),
   summary: () => request('/api/summary'),
 }

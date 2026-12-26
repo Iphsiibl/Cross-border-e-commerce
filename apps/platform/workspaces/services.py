@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError
 
 from workspaces.models import Shop, Warehouse, Workspace
 
+BUSINESS_KEYS = tuple(settings.BUSINESS_WORKSPACE_ENV_KEYS)
 WORKSPACE_KINDS = ("demo", "business")
 
 # 必需取值：取不到就拒绝创建，不写入任何业务事实（Q-231）。
@@ -92,7 +93,8 @@ def resolve_workspace_values(kind: str, provided: dict | None = None) -> dict:
         if not value:
             value = (template.get(key) or "").strip()
         values[key] = value
-    missing = [key for key in REQUIRED_WORKSPACE_VALUES if not values[key]]
+    required = BUSINESS_KEYS if kind == "business" else REQUIRED_WORKSPACE_VALUES
+    missing = [key for key in required if not values[key]]
     return {"values": values, "missing": missing}
 
 
