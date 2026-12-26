@@ -34,6 +34,7 @@ _INCOMPLETE = "覆盖量、记录唯一性或订单日期未通过核对，请�
 _FORMAT = "来源字段或格式已变化，请核对后重试。"
 _TEMPORARY = "来源暂不可用，请检查连接或限流情况。"
 _INTERRUPTED = "执行中断，已保留上次成功检查点。"
+_RETRYABLE = (_TEMPORARY, _FORMAT, _INTERRUPTED)
 
 
 class JobError(Exception):
@@ -247,7 +248,7 @@ def _actions(job):
         return ["pause", "cancel"]
     if job.state == "paused":
         return ["resume", "cancel"]
-    if job.state == "failed" and job.attempts < _MAX_ATTEMPTS and job.reason in (_TEMPORARY, _FORMAT, _INTERRUPTED):
+    if job.state == "failed" and job.attempts < _MAX_ATTEMPTS and job.reason in _RETRYABLE:
         return ["retry", "cancel"]
     return ["cancel"] if job.state in ("failed", "incomplete") else []
 
@@ -407,6 +408,12 @@ def _finish(claim, page=None, error=None):
     job = Job.objects.select_for_update().filter(pk=claim.pk, lease_id=claim.lease_id).first()
     if not job:
         return
+    # 同一租约内暂停、甚至立即续跑，都不能覆盖来源的不可重试拒绝。已取消的任务保持取消。
+    if job.state in ("paused", "queued") and isinstance(error, Rejected):
+        reason = _failure(error)
+        if reason not in _RETRYABLE:
+            _save(job, "failed", reason)
+            return
     if job.state != "running":
         # 取数期间有暂停或取消。保留控制结果，丢弃刚收到的整页。
         job.lease_id = ""

@@ -162,6 +162,53 @@ def test_591_schedule_one_claim_and_inflight_pause(suite):
         engine.control(req, created["id"], "resume")
 
 
+@pytest.mark.parametrize(("control", "code", "status"), [
+    ("pause", "denied", 403), ("resume", "denied", 403), ("pause", "http", 401),
+    ("resume", "scope", None), ("pause", "credentials", None),
+    ("resume", "certificate", None), ("cancel", "denied", 403),
+])
+def test_590_592_inflight_rejection_cannot_be_resumed(suite, control, code, status):
+    from syncjobs import engine
+    from syncjobs.models import Job, SyncOrder
+    req, read, notify, step = suite
+    pk = start_job(req)["id"]
+    assert step()
+    entered, release = Event(), Event()
+
+    def denied(**options):
+        entered.set()
+        assert release.wait(timeout=10)
+        raise Rejected(code, status)
+
+    def worker():
+        try:
+            return step()
+        finally:
+            connections.close_all()
+
+    read.side_effect = denied
+    with ThreadPoolExecutor(1) as pool:
+        result = pool.submit(worker)
+        assert entered.wait(timeout=10)
+        try:
+            engine.control(req, pk, "pause")
+            if control != "pause":
+                engine.control(req, pk, control)
+        finally:
+            release.set()
+        assert result.result(timeout=10)
+    item, = engine.overview(req)["jobs"]
+    assert item["state"] == ("cancelled" if control == "cancel" else "failed")
+    assert not {"resume", "retry"}.intersection(item["actions"])
+    for action in ("retry", "resume"):
+        with pytest.raises(engine.JobError):
+            engine.control(req, pk, action)
+    assert not step(120) and read.call_count == 3
+    assert item["checkpoint"] == SyncOrder.objects.count() == 50
+    assert not Job.objects.get(pk=pk).lease_id
+    notify.assert_not_called()
+
+
 @pytest.mark.parametrize(("scenario", "state"), [("renamed", "failed"), ("drift", "incomplete")])
 def test_591_592_changed_source_stops_at_checkpoint(suite, scenario, state):
     from syncjobs import engine
@@ -275,6 +322,7 @@ def test_591_592_expired_worker_cannot_commit_after_recovery(suite):
     assert step(65)
     assert Job.objects.get().checkpoint == SyncOrder.objects.count() == 100
     engine._finish(old, page=original)
+    engine._finish(old, error=Rejected("denied", 403))
     assert Job.objects.get().checkpoint == SyncOrder.objects.count() == 100
     assert step() and step() and not step()
     assert [c.kwargs["offset"] for c in read.call_args_list][1:] == [0, 50, 50, 100, 150]
