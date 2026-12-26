@@ -12,10 +12,11 @@ from django.contrib.sessions.models import Session
 from django.db import DatabaseError, connection, connections, transaction
 from django.test import Client
 
-from accounts.models import AccountProfile, ErpGrant, WarehouseGrant, WorkspaceMembership
+from accounts import demo
+from accounts.models import AccountProfile, DEMO_USERNAME, ErpGrant, WarehouseGrant, WorkspaceMembership
 from audit.models import AuthorizationEvent
 from backup import archive
-from platform_helpers import REPO_DIR
+from platform_helpers import ADMIN_PASSWORD, ADMIN_USERNAME, REPO_DIR
 from platform_scenarios import admin_client, login
 from records.models import Record, RecordEvent
 from test_records import O1, PASSWORD, post, write
@@ -139,6 +140,73 @@ def test_566_round_trip_revision_grants_credentials_and_sessions(writer):
     assert state() == changed and User.objects.get(pk=later.pk).is_active
     assert Record.objects.get(order_id="O2").inputs["sales"] == "1200.00000000000000001"
     assert archive.inspect(first["id"]) == first
+
+
+@pytest.mark.parametrize("console", [True, False])
+def test_566_restore_before_demo_provisioning_and_return_to_copy(directory, monkeypatch, console):
+    printed = []
+    monkeypatch.setattr(demo, "has_console", lambda: True)
+    monkeypatch.setattr(demo, "print_password", printed.append)
+    manager = admin_client()
+    original = archive.inspect(archive.create("manual")["id"])
+    assert manager.get("/api/demo/identities").status_code == 200
+    user = User.objects.get(username=DEMO_USERNAME)
+    assert len(printed) == 1 and user.check_password(printed[0])
+    profile_id = user.platform_profile.pk
+    copy = archive.inspect(archive.create("before_restore")["id"])
+    recover(original)
+    monkeypatch.setattr(demo, "has_console", lambda: console)
+    user.refresh_from_db()
+    assert not user.is_active and not AccountProfile.objects.filter(user=user).exists()
+
+    start = Barrier(2)
+
+    def visit(client):
+        try:
+            start.wait(timeout=10)
+            response = client.get("/api/demo/identities")
+            assert response.status_code == 200
+            assert DEMO_USERNAME in {item["username"] for item in response.json()["items"]}
+        finally:
+            connections.close_all()
+
+    clients = [Client(), Client()]
+    for client in clients:
+        assert login(client, ADMIN_USERNAME, ADMIN_PASSWORD).status_code == 200
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(visit, clients))
+    user.refresh_from_db()
+    assert user.is_active
+    if console:
+        assert len(printed) == 2 and user.check_password(printed[1])
+    else:
+        assert len(printed) == 1 and not user.has_usable_password()
+    assert WorkspaceMembership.objects.filter(account__user=user).count() == 1
+
+    def check_demo(client):
+        assert login(Client(), DEMO_USERNAME, printed[0]).status_code == 401
+        result = post(client, "/api/demo/identity", username=DEMO_USERNAME)
+        assert result.status_code == 200
+        assert set(result.json()["actions"]) == {"read", "calculate", "save"}
+        assert result.json()["shop"]["code"] == "US-01"
+
+    check_demo(clients[0])
+    recover(copy)
+    assert AccountProfile.objects.get(user=user).pk == profile_id
+    assert login(manager, ADMIN_USERNAME, ADMIN_PASSWORD).status_code == 200
+    check_demo(manager)
+
+
+def test_566_demo_with_disabled_profile_stays_disabled_after_restore(directory):
+    manager = admin_client()
+    assert manager.get("/api/demo/identities").status_code == 200
+    assert post(manager, f"/api/accounts/{DEMO_USERNAME}/disable", revision=1).status_code == 200
+    recover(archive.inspect(archive.create("manual")["id"]))
+    assert login(manager, ADMIN_USERNAME, ADMIN_PASSWORD).status_code == 200
+    assert manager.get("/api/demo/identities").status_code == 200
+    assert post(manager, "/api/demo/identity", username=DEMO_USERNAME).status_code == 403
+    profile = AccountProfile.objects.get(user__username=DEMO_USERNAME)
+    assert not profile.is_active and not profile.user.is_active
 
 
 def test_567_fail_closed_identity_changed_or_confirmation_stale(writer):
