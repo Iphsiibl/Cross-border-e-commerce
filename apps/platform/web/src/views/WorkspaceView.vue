@@ -11,6 +11,7 @@ const OrderEntry = defineAsyncComponent(() => import('./OrderEntry.vue'))
 const state = reactive(openSession(props.identity))
 const identity = computed(() => state.identity)
 const manager = computed(() => identity.value.actions.includes('manage'))
+const canEnter = computed(() => manager.value || identity.value.actions.includes('calculate'))
 const choices = computed(() => {
   const actor = identity.value.actor
   if (!actor || state.identities.some(item => item.username === actor)) return state.identities
@@ -73,15 +74,19 @@ async function openNotice(item) {
     if (!result.ok) return refresh()
     item.read = result.data.read
     // 只处理已登记的本地锚点，不允许通知内容触发外部导航。
-    window.location.hash = target
     const id = target.split('/')[1]
-    const record = id && [...state.board.recent, ...state.board.incomplete]
-      .find(row => String(row.id) === id)
-    state.detail = record || { title: item.title, location: id ? '记录 ' + id :
-      (target === '#backup' ? '备份与恢复' : '运维与追踪') }
+    if (id) return showRecords('detail', id)
+    window.location.hash = target
+    state.detail = { title: item.title, location: target === '#backup' ? '备份与恢复' : '运维与追踪' }
   } catch {
-    ElMessage.error('通知读取失败，请重新加载。')
+    if (token === state.sequence) ElMessage.error('通知读取失败，请重新加载。')
   }
+}
+
+function showRecords(mode, id = null) {
+  state.sequence++
+  state.detail = null
+  state.manual = { mode, id }
 }
 
 function changeScope(change) {
@@ -138,19 +143,26 @@ onMounted(() => load())
 
     <el-alert v-if="state.error" type="error" :title="state.error" :closable="false" show-icon />
     <div v-else-if="!state.board" role="status" class="surface muted">正在读取工作台…</div>
-    <OrderEntry v-else-if="state.manual" :shop="state.board.shop" :kind="identity.workspace.kind"
-      @close="state.manual = false" />
+    <OrderEntry v-else-if="state.manual" :key="state.sequence" :shop="state.board.shop"
+      :kind="identity.workspace.kind" :actions="identity.actions" :initial="state.manual" @close="refresh" />
     <template v-else>
+      <div class="panel-header">
+        <h2>订单利润</h2>
+        <el-button :disabled="!state.board.shop" @click="showRecords('history')">历史与审计</el-button>
+      </div>
       <div class="board-grid">
         <section v-for="[key, title, empty] in sections" :key="key" class="surface">
           <div class="panel-header">
             <h2>{{ title }}</h2>
-            <el-button :type="key === 'recent' ? 'primary' : 'default'"
-              @click="state.detail = null; state.manual = true">手工录入</el-button>
+            <el-button v-if="canEnter" :type="key === 'recent' ? 'primary' : 'default'"
+              :disabled="!state.board.shop" @click="showRecords('entry')">手工录入</el-button>
           </div>
           <p v-if="!state.board[key].length" class="empty">{{ empty }}</p>
-          <button v-for="row in state.board[key]" :key="row.id" class="board-row" @click="state.detail = row">
-            <span>{{ row.order_id }} · {{ row.sku }}</span><span class="muted">{{ row.time }}</span>
+          <button v-for="row in state.board[key]" :key="row.id" class="board-row" @click="showRecords('detail', row.id)">
+            <span><strong>{{ row.order_id }}</strong> · {{ row.sku }} · #{{ row.id }}
+              <br><small class="muted">{{ row.shop }} · {{ row.time }}</small>
+            </span>
+            <span>{{ row.status }} · {{ row.contribution_profit == null ? '利润不可用' : row.contribution_profit + ' USD' }}</span>
           </button>
         </section>
         <section class="surface">
@@ -172,8 +184,7 @@ onMounted(() => load())
       </div>
       <el-dialog v-if="state.detail" :model-value="true" width="min(94vw, 480px)"
         :title="state.detail.title || '复算记录'" @close="state.detail = null">
-        <p v-if="state.detail.location">{{ state.detail.location }}</p>
-        <p v-else>{{ state.detail.order_id }} · {{ state.detail.sku }} · {{ state.detail.time }}</p>
+        <p>{{ state.detail.location }}</p>
       </el-dialog>
       <section v-if="state.accounts" class="surface">
         <div class="panel-header">

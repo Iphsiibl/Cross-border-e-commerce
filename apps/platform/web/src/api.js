@@ -44,6 +44,18 @@ export const api = {
   identities: () => request('/api/demo/identities'),
   selectIdentity: username => request('/api/demo/identity', { method: 'POST', body: { username } }),
   workbench: () => request('/api/workbench'),
+  preview: (shop, inputs) => request('/api/records/preview', { method: 'POST', body: { shop, inputs } }),
+  saveRecord: (shop, inputs, id) => request(
+    id == null ? '/api/records' : '/api/records/' + encodeURIComponent(id) + '/revise',
+    { method: 'POST', body: { shop, inputs } }),
+  history: (shop, { order_id, as_of, status }) => {
+    const query = new URLSearchParams({ shop })
+    if (order_id) query.set('order_id', order_id)
+    if (as_of) query.set('as_of', as_of)
+    if (status) query.set('status', status)
+    return request('/api/records?' + query)
+  },
+  record: (shop, id) => request('/api/records/' + encodeURIComponent(id) + '?' + new URLSearchParams({ shop })),
   selectShop: shop => request('/api/workbench/scope', { method: 'POST', body: { shop } }),
   readNotification: id => request('/api/workbench/notifications/' + encodeURIComponent(id) + '/read',
     { method: 'POST' }),
