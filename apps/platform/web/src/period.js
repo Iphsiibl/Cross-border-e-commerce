@@ -135,7 +135,7 @@ export function periodActions(state, api, identity, shop) {
         ...state.overview.snapshots.filter(item => item.id !== id),
       ]
       state.snapshot = data
-      state.message = status === 201 ? '已生成快照，尚未锁期。' : '已复现同一版本与截点的快照。'
+      state.message = status === 201 ? '已生成快照，请在「复核与锁定」中确认。' : '已复现同一版本与截点的快照。'
     })
   }
 
