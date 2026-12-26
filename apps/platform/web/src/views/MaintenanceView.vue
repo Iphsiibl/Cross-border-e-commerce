@@ -20,7 +20,10 @@ const progress = {
   preview: '正在核对恢复范围…', restore: '正在恢复本机实例，请勿离开页面或重复提交。',
 }
 const versions = [['app', '应用版本'], ['database', '数据库版本'], ['spec', '规格版本']]
-const totals = [['records', '复算记录'], ['imports', '导入明细'], ['grants', '授权对象'], ['events', '审计事件']]
+const totals = [
+  ['records', '复算记录'], ['imports', '导入明细'], ['jobs', '同步任务'],
+  ['grants', '授权对象'], ['events', '审计事件'],
+]
 
 function time(value) {
   return value ? new Date(value).toLocaleString('zh-CN', { hour12: false }) : '—'

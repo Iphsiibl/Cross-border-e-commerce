@@ -27,6 +27,8 @@ def test_no_web_entrypoint_no_external_credentials():
     assert not worker.get("ports") and not worker.get("volumes")
     assert "app" in worker["depends_on"]
     assert worker["depends_on"]["app"]["condition"] == "service_healthy"
+    business = {k for k in services["app"]["environment"] if k.startswith("PLATFORM_BUSINESS_")}
+    assert business and business <= worker["environment"].keys()
     for key, value in worker["environment"].items():
         assert "ERP" not in key and "TOKEN" not in key
         assert services["app"]["environment"][key] == value
@@ -36,6 +38,11 @@ def test_no_web_entrypoint_no_external_credentials():
 
 def test_notification_target():
     assert OPERATIONS[Notification.Kind.SYNC_COMPLETED] == "#sync"
+
+
+def test_restore_shows_job_count():
+    view = REPO_DIR / "apps/platform/web/src/views/MaintenanceView.vue"
+    assert "['jobs', '同步任务']" in view.read_text("utf8")
 
 
 def test_worker_suspends_during_restore_and_releases_lock(monkeypatch):
@@ -78,7 +85,9 @@ def test_stop_finishes_current_page_and_restores_signal_handler(monkeypatch):
         return True
 
     monkeypatch.setattr(sync_worker, "process_page", finish)
-    sync_worker.Command().handle(once=False)
+    stream = StringIO()
+    sync_worker.Command(stdout=stream).handle(once=False)
+    assert "sync_worker ready" in stream.getvalue()
     assert steps == ["committed"]
     assert signal.getsignal(signal.SIGTERM) == original
 

@@ -25,6 +25,7 @@ class Command(BaseCommand):
             return self._run(stop, once=True)
         previous = signal.signal(signal.SIGTERM, lambda *_: stop.set())
         try:
+            self.stdout.write("sync_worker ready")
             self._run(stop, once=False)
         finally:
             signal.signal(signal.SIGTERM, previous)

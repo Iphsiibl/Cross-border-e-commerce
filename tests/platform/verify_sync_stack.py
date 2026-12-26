@@ -58,6 +58,12 @@ def verify(project, port):
     def shell(code):
         return docker("exec", app, "python", "manage.py", "shell", "-c", code).splitlines()[-1]
 
+    for _ in range(30):
+        if "sync_worker ready" in docker("logs", "--tail", "10", worker):
+            break
+        time.sleep(0.5)
+    else:
+        raise RuntimeError("后台进程尚未就绪。")
     docker("stop", worker)
     assert docker("inspect", "--format", "{{.State.ExitCode}}", worker) == "0"
     first = submit("repeat")
