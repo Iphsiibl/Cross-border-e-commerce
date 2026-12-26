@@ -13,6 +13,7 @@ import re
 from typing import Literal
 
 from finance.basis.model import fmt_rate, to_decimal, to_rate
+from finance.precision import parse_text
 
 from .files import FIELDS, FileError, SourceRow, read_rows
 
@@ -79,6 +80,10 @@ def _month(text: str) -> bool:
 
 
 def _standard(field: str, text: str, unit: str) -> str:
+    if field == "quantity":
+        # 只校验普通十进制语法。数量保留原文，不套用分币、金额位数或符号约束。
+        parse_text(text)
+        return text
     if field in _MONEY:
         if unit == "cents":
             if not re.fullmatch(r"-?[0-9]+", text):
@@ -109,6 +114,9 @@ def _standard(field: str, text: str, unit: str) -> str:
 
 def _validate(row: SourceRow, scope: Scope, kind: str, period: str,
               mapping: Mapping[str, str | None], units: Mapping[str, str]) -> PreviewRow:
+    # 原始行同样需要留痕，忽略列中也不能含 PostgreSQL 不支持的 NUL。
+    if any("\x00" in key or "\x00" in (value or "") for key, value in row.values.items()):
+        return PreviewRow(row.line, {}, {}, "error", ("表头或内容含 NUL 字符",))
     fields = FIELDS[kind]
     errors = []
     values: Values = {}
@@ -237,6 +245,10 @@ def preview(
     """
     if not all(isinstance(s, str) and s.strip() for s in (scope.workspace, scope.shop, source)):
         raise FileError("缺少已授权工作区、店铺或来源。")
+    if sheet is not None and not isinstance(sheet, str):
+        raise FileError("工作表名称须为文本。")
+    if any("\x00" in s for s in (scope.workspace, scope.shop, source, sheet or "")):
+        raise FileError("范围、来源或工作表名含 NUL 字符。")
     if (sample or source == "合成样例 A") and scope != Scope("DEMO", "US-01", True):
         raise FileError("合成样例 A 只可用于演示区 DEMO / US-01。")
     if not isinstance(kind, str) or kind not in FIELDS or not isinstance(period, str) or not _month(period):
@@ -244,7 +256,8 @@ def preview(
     mapping = {} if mapping is None else mapping
     units = {} if units is None else units
     if not isinstance(mapping, Mapping) or not isinstance(units, Mapping) or any(
-        not isinstance(k, str) or (v is not None and not isinstance(v, str)) for k, v in mapping.items()
+        not isinstance(k, str) or (v is not None and (not isinstance(v, str) or "\x00" in v))
+        for k, v in mapping.items()
     ):
         raise FileError("请检查字段映射和单位。")
     for field, unit in units.items():

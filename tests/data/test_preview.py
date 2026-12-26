@@ -207,3 +207,43 @@ def test_584_unconfirmed_different_source_same_details_not_included():
     assert result.rows[0].matches == (alternative,)
     corrected = result.rows[0].matches[0].values
     assert corrected["amount"] == "1800"
+
+
+@pytest.mark.parametrize("quantity", ["NaN", "Infinity", "-Infinity", "1e3", "123件", "1,000"])
+def test_583_quantity_must_be_finite_decimal_text(quantity):
+    first, second = data("orders")
+    result = inspect_rows("orders", [first, dict(second, quantity=quantity)])
+    assert result.blocked and result.rows[1].status == "error"
+    assert result.rows[1].line == 2 and "quantity" in str(result.rows[1].errors)
+
+
+@pytest.mark.parametrize("quantity", ["-1.25", "0", "1.250", "9" * 80, None])
+def test_583_quantity_does_not_inherit_money_or_integer_restrictions(quantity):
+    result = inspect_rows("orders", [dict(data("orders")[0], quantity=quantity)])
+    row, = result.rows
+    assert not result.blocked and row.values["quantity"] == quantity
+    assert row.status == ("incomplete" if quantity is None else "new")
+
+
+@pytest.mark.parametrize(("column", "value"), [
+    ("record_id", "R\x001"), ("sku", "\x00A"), ("extra", "ignored\x00"), ("col\x00", "raw"),
+])
+def test_583_nul_in_file_values_and_headers_cannot_reach_storage(column, value):
+    order = data("orders")[0]
+    mapping = {} if column in order else {column: None}
+    result = inspect_rows("orders", [order | {column: value}], mapping=mapping)
+    row, = result.rows
+    assert result.blocked and row.status == "error" and row.line == 1
+    assert "NUL" in str(row.errors) and not row.raw and not row.values
+
+
+@pytest.mark.parametrize("config", [
+    {"source": "sample\x00"}, {"mapping": {"sku": "sku\x00"}}, {"sheet": "name\x00"},
+])
+def test_583_nul_in_batch_metadata_must_be_rejected(config):
+    with pytest.raises(FileError):
+        inspect_rows("orders", data("orders"), **config)
+
+def test_583_worksheet_selection_must_be_text():
+    with pytest.raises(FileError):
+        inspect_rows("orders", data("orders"), sheet=123)
