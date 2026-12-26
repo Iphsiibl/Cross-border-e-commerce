@@ -324,6 +324,22 @@ Compose 在应用健康检查通过后启动独立的 `worker`。在演示区用
 
 本机默认停用模型。离线测试仅注入受控回放，按工作区在追踪卷中累计次数。回放前跨进程预留额度，失败和超时仍计次。禁用、无额度或预算记录不可用时继续规则调查。界面中的回放计数不代表真实模型费用。
 
+### 可选的 DeepSeek 管理员测试
+
+仅在需要实调的本机启用。仓库根目录的 `.env` 需包含 `DEEPSEEK_API_KEY`、`DEEPSEEK_API_BASE=https://api.deepseek.com` 和 `LLM_MODEL=deepseek-flash`。不要提交该文件、打印完整 Compose 配置或把密钥写入前端。请使用没有同名环境变量覆盖的 PowerShell。在本机 `wolin-live` 安装中，从根目录加载或轮换密钥会重建应用容器，请先确认没有正在进行的业务操作。
+
+```powershell
+$config = Join-Path $env:LOCALAPPDATA 'CrossBorderEcommerce\wolin-live.env'
+$opts = @('compose','--env-file','.env','--env-file',$config,'-p','wolin-live',
+          '-f','deploy/compose/compose.yaml','-f','deploy/compose/deepseek.yaml')
+docker @opts up -d --no-deps --force-recreate --build --wait app
+docker @opts exec -T app python -m observability.deepseek
+```
+
+只有应用容器从 `/run/secrets/deepseek_api_key` 读取密钥。最后一行只查本机状态。日常使用根目录启停脚本即可。若使用基础 Compose 文件单独重建应用，密钥挂载将失效。
+
+管理员按[模型连接](../../docs/V1.6使用说明书.md#模型连接)手动测试。受会话和 CSRF 保护的 `/api/operations/model` 用 GET 读状态，POST 须带当前版本，测试还须逐次确认。开关和测试记录保存在追踪卷中，包含工作区、操作者编号、时间、操作、结果和用量，不保存业务内容、密钥或模型原文。部署验证与工作区手动测试分开记录。更换密钥后历史通过记录仍会保留。费用按 [DeepSeek 的计价表](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/)估算，单价变更时需复核。
+
 ### M1 断网验收
 
 在仓库根目录运行 `python tests/platform/verify_offline_stack.py`。需有本机 Docker Compose、镜像和构建依赖，首次准备镜像和依赖可能需要联网。脚本不读取项目环境文件，运行时使用随机项目名、空白卷和临时合成账号。应用及后台进程启动前，两张运行网络均设为内部网络，禁止拉取镜像。验收客户端在应用容器内访问回环地址。脚本检查实际网络和端口，依次核对手录、导入、质量检查、合成同步、调查、锁期、更正、复核与运维。重启后逐格对照两版 CSV 和 Excel，回切备份，复查权限与重跑结果。结束时只回收本次验收项目和数据卷。

@@ -1,5 +1,7 @@
 # 2026_12_22_Cross-border-e-commerce
 
+**[V1.6 使用说明书](docs/V1.6使用说明书.md)** · 本机已安装的 Windows 版本双击 `启动前后端.cmd` 打开 [平台](http://127.0.0.1:8002/)，用完后双击 `停止前后端.cmd`。启动和停止都保留数据卷。
+
 本机运行与演练见[平台手册](apps/platform/README.md)。可直接查看 [V1.4 供应链](apps/platform/README.md#v14-供应链)、[V1.5 选品与广告](apps/platform/README.md#v15-选品与广告)和 [V1.6 模拟客服](apps/platform/README.md#v16-模拟客服)。各版本的验证结果见[任务索引](specs/index.yaml)。
 
 ## 新项目第一次使用
