@@ -164,6 +164,23 @@ docker compose -p m1-t601 -f deploy/compose/compose.yaml down
 本版支持手工和重大操作前备份，无定时任务和自动清理。建议按日 7 天、按周 4 周、按月 12 个月安排保留，
 具体以本机管理员的保留策略为准。详见 [ADR-0008](../../docs/architecture/decisions/0008-local-backup.md)。
 
+## 运维和追踪
+
+管理员从工作台打开「运维」，查看资源、数据库状态、复算步骤以及关联日志。可在演示身份下清空
+O1 的汇率来源后保存待补记录，再切回管理员查找该笔失败。核对 `calculate` 步骤和 `missing_rate`，
+需要深入查看时从该笔链路进入 Jaeger。财务、查看者和匿名直链均无权访问。
+
+应用通过内部网络将按白名单生成的 OTLP/HTTP JSON 发给 OpenTelemetry Collector，
+再送往 Jaeger。两者均不发布宿主机端口。仅应用可连接追踪内网和业务网络。
+Jaeger 保留内存中的近期链路，容器重建后可能无法打开旧详情。脱敏步骤和关联日志在独立
+`trace-data` 卷中，业务审计由 PostgreSQL 单独提交。运维数据不随业务恢复一起回滚。
+
+默认启用。设置 `PLATFORM_TRACE_ENABLED=0` 后重建应用可关闭上报，本地日志仍可查。
+故障时检查工作台的运维通知和降级提示。采集容器异常退出最多自动重启 3 次，单次转发失败
+不重复投递。达到上限后，修正本地配置，再按所用项目名执行
+`docker compose -p m1-t601 -f deploy/compose/compose.yaml up -d collector jaeger`。
+随后再发起一次演示预览，核对新链路及降级提示是否消失。恢复监控不要求重启业务服务。
+
 ## 验证命令
 
 ```powershell

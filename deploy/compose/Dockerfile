@@ -29,10 +29,11 @@ COPY apps/platform/workbench/ ./workbench/
 COPY apps/platform/records/ ./records/
 COPY apps/platform/backup/ ./backup/
 COPY apps/platform/maintenance/ ./maintenance/
+COPY apps/platform/observability/ ./observability/
 COPY src/finance/ ./src/finance/
 COPY --from=web /build/web/dist/ ./web/dist/
 RUN useradd --create-home --uid 10001 platform && chown -R platform:platform /app \
-    && install -d -m 0700 -o platform -g platform /var/lib/platform-backups
+    && install -d -m 0700 -o platform -g platform /var/lib/platform-backups /var/lib/platform-traces
 USER platform
 EXPOSE 8000
 CMD ["python", "entrypoint.py"]

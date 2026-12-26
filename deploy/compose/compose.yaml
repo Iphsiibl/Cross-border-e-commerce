@@ -48,6 +48,8 @@ services:
       PLATFORM_SECRET_KEY: ${PLATFORM_SECRET_KEY:?请在 deploy/compose/.env 设置 PLATFORM_SECRET_KEY}
       PLATFORM_BACKUP_DIR: ${PLATFORM_BACKUP_DIR:-}
       PLATFORM_BACKUP_MOUNT: /var/lib/platform-backups
+      PLATFORM_TRACE_ENABLED: ${PLATFORM_TRACE_ENABLED:-1}
+      PLATFORM_TRACE_DIR: /var/lib/platform-traces
       PLATFORM_ALLOWED_HOSTS: ${PLATFORM_ALLOWED_HOSTS:-127.0.0.1,localhost,[::1]}
       PLATFORM_DEBUG: "0"
       PLATFORM_MODEL_ENABLED: "0"
@@ -64,6 +66,7 @@ services:
       PLATFORM_BUSINESS_SOURCE_LABEL: ${PLATFORM_BUSINESS_SOURCE_LABEL:-}
     volumes:
       - backup-data:/var/lib/platform-backups
+      - trace-data:/var/lib/platform-traces
     ports:
       - "127.0.0.1:${PLATFORM_APP_PORT:-8001}:8000"
     depends_on:
@@ -71,9 +74,36 @@ services:
         condition: service_healthy
     networks:
       - platform
+      - monitoring
     restart: unless-stopped
 
+  collector:
+    image: otel/opentelemetry-collector:0.145.0
+    command: ["--config=/etc/collector.yaml"]
+    configs:
+      - source: collector-config
+        target: /etc/collector.yaml
+    networks: [monitoring]
+    restart: "on-failure:3"
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    command: ["--config=/etc/jaeger.yaml"]
+    configs:
+      - source: jaeger-config
+        target: /etc/jaeger.yaml
+    networks: [monitoring]
+    restart: "on-failure:3"
+
+configs:
+  collector-config:
+    file: ./collector.yaml
+  jaeger-config:
+    file: ./jaeger.yaml
+
 networks:
+  monitoring:
+    internal: true
   platform:
     # 注意：不使用 internal: true。实测 Docker 不会为 internal 网络上的容器
     # 建立端口映射（NetworkSettings.Ports 为空），发布到 127.0.0.1 的端口将不可用。
@@ -84,3 +114,4 @@ networks:
 volumes:
   db-data:
   backup-data:
+  trace-data:
