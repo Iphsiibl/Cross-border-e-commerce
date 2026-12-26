@@ -87,17 +87,10 @@ def logout(request):
 
 
 @require_GET
+@protected(include_requested_scope=False)
 def current_session(request):
-    """受保护入口：返回当前会话的身份、工作区、店铺与来源。"""
-    if not request.user.is_authenticated:
-        return _error("authentication_required", "请先登录后再访问受保护入口。", 401)
-    try:
-        identity = services.identity_for(request.user)
-    except WorkspaceNotConfigured as exc:
-        return _error("workspace_not_configured", exc.message, 403)
-    except services.AccountNotProvisioned as exc:
-        return _error("account_not_provisioned", str(exc), 403)
-    return _json(identity.to_payload())
+    """身份与其他受保护入口共用会话重验。"""
+    return _json(request.platform_scope.identity.to_payload())
 
 
 @require_GET
