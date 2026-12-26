@@ -41,8 +41,8 @@ Django 模块化单体 + Vue 3 / Element Plus 前端 + PostgreSQL，按 ADR-0006
   `US` / `America/Los_Angeles` / `USD` / `US-01`），不按浏览器语言或地区推断；
   应用不安装 `LocaleMiddleware`。
 - **业务工作区取值没有默认值**。按 Q-231，编号、显示名、店铺、站点、时区、币种与来源
-  全部来自本机显式配置（`PLATFORM_BUSINESS_*`，可在 Compose 中传入）。
-  缺任何一项时创建业务工作区会被拒绝并列出缺少的配置项，不会写入任何默认业务事实。
+  可由管理员首次开通时手动填写，或通过 Compose 传入完整的 `PLATFORM_BUSINESS_*`。
+  手动填写的配置独立保存，缺项不会回退到部署参数。选择部署配置时须持续保留该配置。
   演示工作区取值已确认，不受影响。
 - **退出后旧会话失效**：退出时服务端会话记录被删除，原会话标识再次访问受保护入口返回 401。
 - **服务重启后须重新登录**。容器入口在每次启动时生成会话启动标识，所有 Gunicorn 工作进程共用。
@@ -68,6 +68,29 @@ Push-Location apps/platform/web
 npm install
 npm run dev
 ```
+
+## 本机发布实例
+
+本机并行安装的 V1.6 使用独立项目 `wolin-live`，打开 [本机平台](http://127.0.0.1:8002/)。应用和数据库仅绑定本机回环地址，端口分别为 8002、5434。原项目 `m1-t601` 的容器、数据与账号不共享。下节 8001 端口的标准安装命令不适用于此实例。
+
+在仓库根目录打开 PowerShell。Docker Desktop 重启后，可用以下命令启动已有服务并只读核对运行状态。配置文件由当前 Windows 用户保管，不要将其内容复制到仓库、工单或命令行。
+
+```powershell
+$config = Join-Path $env:LOCALAPPDATA 'CrossBorderEcommerce\wolin-live.env'
+if (-not (Test-Path -LiteralPath $config)) { throw '缺少原配置，请停止并找回原文件' }
+$live = @('compose', '--env-file', $config, '-p', 'wolin-live', '-f', 'deploy/compose/compose.yaml')
+docker @live start --wait
+.\.venv\Scripts\python.exe tests/platform/verify_release_stack.py --project wolin-live --port 8002
+```
+
+首次开通请在受控的个人电脑上操作。若暂不开通且电脑由多人共用，可执行 `docker @live stop`，保留持久卷。请勿使用 `down -v`。启用前保管好配置和备份。升级见[本地备份、恢复和升级](#本地备份恢复和升级)。
+
+1. **先选工作区**。实际录入请选择「业务工作区」和「手动填写」，核对工作区编号、名称、店铺编号、站点、IANA 账期时区、三位大写币种与来源标注。没有真实资料时请保留首次设置页。演示区仅用合成资料，不能把演示身份切换为业务账号。
+2. **单独授权**。用新建的管理员登录，进入「账号与授权」创建财务账号并勾选店铺。退出后以财务身份登录，核对当前范围和来源。管理员身份本身不授予店仓、财务或 ERP 权限。
+3. **小批核对**。先预览一笔手工复算并对照原始依据，通过后再保存。文件导入从「数据导入」下载模板，填写实际来源和账期，检查字段、币种、单位、原值与重复提示，最后确认导入。按「本地维护」备份，在隔离库演练恢复。未经独立底稿核对，不将回放结果用于实账签认。
+4. **外部连接单独验收**。S-002 仅用于模拟 ERP 只读联调。按[联调流程与账号核对脚本](../../docs/development/workflow.md#s-002-模拟-erp-只读联调)核验服务身份、可信授权、店仓和日期。证书、范围或令牌提供者缺失时保留手工与文件流程。运行状态核验不代表外部渠道或真实账期已通过。
+
+开发验证脚本 `tests/platform/verify_business_stack.py` 只允许在专属空白 `m1verify` 实例中运行。七项合成参数见脚本的 `CONFIG`。脚本会建号、保存合成复算并重启，不可在交付实例执行。
 
 ## 一键启动（Docker Compose）
 

@@ -189,13 +189,19 @@ tasks:
     write_scope:
       - apps/platform/erp_client.py
       - tests/supply/erp/test_readonly_client.py
+      - tests/supply/erp/test_s002_identity.ps1
+      - tests/supply/erp/verify_s002_identity.ps1
     questions: [Q-038, Q-045, Q-049]
     tests:
       - tests/supply/erp/test_readonly_client.py
+      - tests/supply/erp/test_s002_identity.ps1
+      - tests/supply/erp/verify_s002_identity.ps1
     evidence: >-
       2026-12-26 协调者按项目方授权复核 d99cd4b。主树核对本机 S-002 文档摘要及 sales-orders 完整模式分页、Bearer 和店仓过滤契约。ACC-600 主树和独立树 python -m pytest -q tests/supply/erp 各 85 项通过。回环 HTTP 替身收到 403 后只请求一次，重定向、无效证书、跨仓、重复字段、异常数字及日期越界停止，不换号、无后续业务写入，无凭据或原始响应落入输出。缺时间留待质量检查，不作为完整覆盖。本任务未连接 ERP。
+      发布前补验（2026-12-26）。本地 S-002 原件摘要、5.1.0 版、179 条路径和授权只读订单字段核对通过。python -m pytest -q tests/supply/erp/test_readonly_client.py tests/access/scope 共 145 项通过。外部联调初次遇自签名证书停止，无身份首页仅验证可达。经项目方转达服务方独立核对指纹一致后，单进程核验证书、IP 与期限。17:43～17:46 本机 PowerShell 直连模拟服务，OAuth 与 Bearer 当前账号均 200，身份一致。另跑 test_s002_identity.ps1 离线证书反例、verify_s002_identity.ps1 显式实测及 tests/supply/erp 85 项通过。未确认店仓范围，未取订单，业务写入为零。未接入容器同步或生产 ERP。
     verify: |-
       python -m pytest -q tests/supply/erp
+      pwsh -NoProfile -NonInteractive -File tests/supply/erp/test_s002_identity.ps1
       受控替身复核连接目标、认证字段、分页、证书、拒绝、重定向、脱敏和无换号重试。此任务不取外部业务数据。
   T-704:
     title: 只读同步、独立任务执行、进度和断点恢复
@@ -1060,7 +1066,16 @@ tasks:
       ACC-520 Docker Compose 一键启动后健康检查通过，宿主机端口只发布到 127.0.0.1，外部地址连接被拒、外部 Host 头返回 400；首次创建管理员后登录，页面标明身份、工作区、店铺与来源。ACC-521 同名并发创建只成功一次（201／409），败方口令被拒，异名并发创建均 409，重复创建后原口令仍可登录。ACC-522 错口令与未登录均 401，响应不含业务取值，日志无口令与摘要泄漏。ACC-523 退出后旧会话 401、原口令重登 200。ACC-524 重启后已退出会话仍 401、原账号重登 200。ACC-525 zh-CN、en-US、de-DE 响应一致。ACC-526 --internal 无出口网络下全流程通过，页面请求全为回环、无外部静态资源；静态检查经变异验证有效。
       验证：python -m pytest -q tests/platform 141 项、python -m pytest -q 全仓 3737 项通过、1 项跳过（主目录未构建前端时构建产物断言），python scripts/plan.py check 通过。接口层证据 tests/platform/verify_running_stack.py（演示 29／29、断网 26／26、显式业务配置 21／21），页面级证据为无头浏览器端到端 16／16。
       未验项与观察：真实模型调用按口径关闭；Q-228 未退出会话在重启后仍有效，只作观察不作门槛。项目方本人目视确认按 2026-12-26 决定跳过，改为自动化端到端证据。 后续说明（2026-12-26）：项目负责人随后确认 Q-228 要求重启后全部活动会话失效。本行之前测试记录原样保留，不能作为新要求已覆盖的证据；新规则由 T-608 单独验收。
+      发布前补验（2026-12-26）。协调者复核 2dcf7c2。按 Q-231 补齐首次业务区显式配置，省略表单保留原环境路径，缺项、错误时区、越权、同一实例并发建号和重登核对通过。独立复验 31 项、发布核验工具 29 项、业务验收与辅助用例 36 项。后端复核树缺 dist 提示已在构建后排除。
+      独立 PostgreSQL 用 verify_business_stack.py 复算 40 USD、同源防重、跨区拒绝和重启。Edge 在另一临时业务库手填七项、创建财务账号、预检并确认 CSV、重登成功。verify_offline_stack.py --service 验证断网回切。verify_release_stack.py 复核独立本机五服务、卷、回环端口、迁移和探活，桌面与手机宽度复核首次设置。仅合成数据演练，未启用真实渠道。
+      Django check、迁移检查和 npm --prefix apps/platform/web run build 通过，入口 1033.72 kB 保留体积提示。python -m pytest -q 全仓 4522 项通过。
     tests:
+      - tests/platform/test_business_setup.py
+      - tests/platform/test_business_setup_web.py
+      - tests/platform/test_release_stack.py
+      - tests/platform/test_verify_business_stack.py
+      - tests/platform/verify_business_stack.py
+      - tests/platform/verify_release_stack.py
       - tests/platform/test_acc520_first_admin_login.py
       - tests/platform/test_acc521_same_username.py
       - tests/platform/test_acc521_setup_conflict.py

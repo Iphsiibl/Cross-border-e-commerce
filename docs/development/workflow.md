@@ -93,3 +93,13 @@ python scripts/plan.py plan
 2. 在本机当前 Windows 用户下用 PowerShell 读取 `$erp = Import-Clixml -LiteralPath "$env:LOCALAPPDATA\CrossBorderEcommerce\S002.clixml"`。其中 `appId`（账号）和 `appSecret`（口令）均为加密保存的 `SecureString`，只在请求进程内解密。禁止将凭据、令牌或原始响应写入仓库、日志、提示词或验收记录。
 3. 相对上述基址调用 `POST api/auth-server/oauth/access-token`，在 JSON 请求体传入这两个字段。校验 HTTPS 证书，禁止跟随重定向转发凭据。成功后取 `data.access_token`，对支持 Bearer 的只读接口使用 `Authorization: Bearer <token>`，不把令牌放入 URL。
 4. 凭据不可用、证书校验失败、鉴权失败或收到 403 时停止该次取数，不换号重试。记录脱敏原因和未验证范围，按[降级规则](../requirements/roadmap/data-fallback.md)继续本地验证。联调成功时记录取数时间、范围、条数及脱敏核对结果。
+
+**测试账号核对**　S-002 使用自签名证书时，由服务方从服务器端独立核对当前叶证书的 SHA-256 指纹。仅凭访问时收到的证书不能建立信任。证书更换后先暂停并重新核对。以下命令需要 PowerShell 7.4 或更高版本。第一条仅使用离线测试证书。后两条用于已授权的独立 Windows 进程，输入指纹即可，无需粘贴账号或口令。
+
+```powershell
+pwsh -NoProfile -NonInteractive -File tests/supply/erp/test_s002_identity.ps1
+$verified = Read-Host '服务方独立核对的证书 SHA-256 指纹'
+pwsh -NoProfile -NonInteractive -File tests/supply/erp/verify_s002_identity.ps1 -VerifyAccount -VerifiedSha256 $verified
+```
+
+脚本只在当前进程验证该证书、IP、有效期和用途，保持系统证书库不变。仅请求令牌及 `GET api/v1/me`，核对共同身份字段后退出，不保存令牌。通过代表测试账号鉴权成功。后台取数仍需要受信任的令牌提供者、独立的模拟环境与双重店仓授权，不能依据管理员身份自动补齐。
