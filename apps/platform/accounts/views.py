@@ -45,6 +45,7 @@ def setup(request):
             username=str(payload.get("username") or ""),
             password=str(payload.get("password") or ""),
             workspace_kind=str(payload.get("workspace_kind") or ""),
+            workspace_values=payload.get("workspace_values", services.WORKSPACE_VALUES_UNSET),
         )
     except services.AdminAlreadyExists as exc:
         return _error("admin_exists", str(exc), 409)
