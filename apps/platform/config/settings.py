@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "audit",
     "workbench",
     "records",
+    "imports",
     "maintenance",
     "workspaces",
 ]
