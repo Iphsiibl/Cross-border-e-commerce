@@ -903,7 +903,7 @@ tasks:
       M1 口径定稿（2026-12-26）：工作台两个列表按保存时间倒序取最近固定条数，「待补数据」只含已保存且存在缺项的记录，失败记录不并入两个列表（Q-234）；本地通知由复算记录状态变化产生并持久化，未读与已读状态单独记录、重启后保留（Q-235）；演示测试身份用固定内置标识加首次启动随机生成口令并打印到本机控制台（Q-236）；本地口令强度沿用 Django 模板 4 个校验器（Q-232）；两个窗口指两个独立登录会话（Q-252）。
   T-608:
     title: 服务重启后使全部活动会话失效
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-524]
     depends_on: [T-604]
     write_scope:
@@ -917,13 +917,15 @@ tasks:
       - tests/platform/test_acc524_restart.py
       - tests/platform/test_verify_running_stack_helpers.py
       - tests/platform/verify_running_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 c0b749c 及 908b562。ACC-524 两个活动会话并发重放均 401，原口令重登后会话轮换，已退出会话仍拒绝。独立 9 进程验证旧结构升级、同启动共享、重启失效、重登与退出。test_acc524_restart.py 5 项、联合身份用例 16 项通过。Docker Compose 双 worker 与 PostgreSQL 重启实机更新前后各 30/30 通过。初次全仓 3822 通过、2 个旧模拟空响应失败，已补真实 JSON 和错误放行、缺提示反例，复核脚本 32 项通过。全仓离线复验 3828 项（运行开始时尚未合入独立 T-701，后者单独 35 项） 通过。
     verify: |-
       python -m pytest -q tests/platform/test_acc524_restart.py
       python -m pytest -q tests/platform
       完成标准：服务重启前仍活动的所有会话标识在重启后访问受保护入口均被拒绝，客户端须重新登录；原账号使用原口令重新登录成功；重启前已退出的会话仍被拒绝。保留 T-601 原有验收证据并为本次新增规则单独记录结果。全仓回归通过。
   T-605:
     title: 交付单笔利润桥手录、保存、修订、审计与重启后查询
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-552, ACC-553, ACC-554, ACC-555, ACC-556, ACC-557, ACC-558, ACC-559, ACC-560, ACC-561]
     depends_on: [T-603, T-604, T-608]
     write_scope:
