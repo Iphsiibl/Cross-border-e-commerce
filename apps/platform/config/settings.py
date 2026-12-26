@@ -55,6 +55,7 @@ INSTALLED_APPS = [
     "audit",
     "workbench",
     "records",
+    "maintenance",
     "workspaces",
 ]
 
@@ -157,6 +158,9 @@ WHITENOISE_USE_FINDERS = DEBUG
 WHITENOISE_AUTOREFRESH = DEBUG
 
 # --- 本机显式配置 -----------------------------------------------------------
+# 目录须由管理员单独配置，未指定时拒绝备份。
+PLATFORM_BACKUP_DIR = os.environ.get("PLATFORM_BACKUP_DIR", "")
+
 # 演示工作区与店铺取合成账期 A：DEMO、US-01、站点 US、America/Los_Angeles、USD。
 # 这些值来自本机环境变量，不按浏览器语言或地区推断。
 PLATFORM_DEMO_SHOP_CODE = os.environ.get("PLATFORM_DEMO_SHOP_CODE", "US-01")
