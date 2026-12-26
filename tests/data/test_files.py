@@ -205,3 +205,19 @@ def test_582_broken_xlsx_sheet_reference():
                        lambda xml: xml.replace(b"sheet1.xml", b"missing.xml"))
     with pytest.raises(FileError, match="工作簿"):
         read_rows(book, "xlsx")
+
+
+@pytest.mark.parametrize("shared", [False, True])
+def test_581_xlsx_phonetic_hints_are_not_identifier_text(shared):
+    runs = b'<r><t>A-</t></r><r><t>01</t></r><rPh sb="0" eb="1"><t>extra</t></rPh>'
+    book = workbook([["id"], ["original"]])
+    source = b't="inlineStr"><is><t>original</t></is>'
+    target = b't="s"><v>0</v>' if shared else b't="inlineStr"><is>' + runs + b'</is>'
+    book = change_part(book, "xl/worksheets/sheet1.xml", lambda xml: xml.replace(source, target))
+    if shared:
+        stream = io.BytesIO(book)
+        with ZipFile(stream, "a") as archive:
+            archive.writestr("xl/sharedStrings.xml", b"<sst><si>" + runs + b"</si></sst>")
+        book = stream.getvalue()
+    row, = read_rows(book, "xlsx")
+    assert row.values["id"] == "A-01"

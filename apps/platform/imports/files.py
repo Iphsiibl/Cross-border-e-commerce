@@ -125,7 +125,11 @@ def _json(text: str) -> tuple[SourceRow, ...]:
 
 
 def _text(element) -> str | None:
-    return "".join(node.text or "" for node in element.iterfind(".//{*}t")) or None
+    # si / is 仅直接文本和富文本片段属于值。rPh 内的注音不能拼入编号。
+    if element is None:
+        return None
+    nodes = element.findall("{*}t") + element.findall("{*}r/{*}t")
+    return "".join(node.text or "" for node in nodes) or None
 
 
 def _sheet_rows(sheet, shared: list[str | None]):
@@ -153,7 +157,7 @@ def _sheet_rows(sheet, shared: list[str | None]):
                     raise FileError(f"第 {line} 行文本索引无效。")
                 value = shared[int(value)]
             elif kind == "inlineStr":
-                value = _text(cell)
+                value = _text(cell.find("{*}is"))
             elif kind not in {"n", "str", "d"}:
                 raise FileError(f"第 {line} 行含不支持的单元格。")
             cells.extend([None] * (column - len(cells) - 1))
