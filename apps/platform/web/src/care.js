@@ -38,6 +38,11 @@ export function incoming() {
   return { channel:'manual',conversation:'',event:'',order:'',sku:'',category:'通用',text:'',attachment:'',
     vector:true,primary:true,backup:true,template:true,outcome:'delivered' }
 }
+export function receivedTicket(previousIds,tickets) {
+  const previous = new Set(previousIds)
+  const added = tickets.filter(t=>!previous.has(t.id))
+  return added.length===1 ? added[0].id : null
+}
 export function readIncoming(book,text) {
   const item=decode({ ...incoming(),channel:v=>Object.hasOwn(channels,v),outcome:v=>Object.hasOwn(outcomes,v) },text)
   if (!permitted(book,'receive') || !book.orders.some(o=>o.order===item.order && o.sku===item.sku)) {
