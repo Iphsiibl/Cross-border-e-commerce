@@ -44,6 +44,13 @@ export const api = {
   identities: () => request('/api/demo/identities'),
   selectIdentity: username => request('/api/demo/identity', { method: 'POST', body: { username } }),
   workbench: () => request('/api/workbench'),
+  maintenance: () => request('/api/maintenance'),
+  backup: () => request('/api/maintenance/backup', { method: 'POST', body: {} }),
+  verify: id => request('/api/maintenance/verify', { method: 'POST', body: { id } }),
+  previewRestore: id => request('/api/maintenance/preview', { method: 'POST', body: { id } }),
+  restore: (id, token) => request('/api/maintenance/restore', {
+    method: 'POST', body: { id, token, confirm: true },
+  }),
   preview: (shop, inputs) => request('/api/records/preview', { method: 'POST', body: { shop, inputs } }),
   saveRecord: (shop, inputs, id) => request(
     id == null ? '/api/records' : '/api/records/' + encodeURIComponent(id) + '/revise',

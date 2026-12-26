@@ -2,6 +2,7 @@
 import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
+import { canMaintain } from '../maintenance'
 import { canSwitch, loadWorkbench, localTarget, openSession } from '../workbench'
 
 const props = defineProps({ identity: { type: Object, required: true } })
@@ -76,8 +77,12 @@ async function openNotice(item) {
     // 只处理已登记的本地锚点，不允许通知内容触发外部导航。
     const id = target.split('/')[1]
     if (id) return showRecords('detail', id)
+    if (target === '#backup') {
+      if (canMaintain(identity.value)) window.location.assign('/maintenance#backup')
+      return
+    }
     window.location.hash = target
-    state.detail = { title: item.title, location: target === '#backup' ? '备份与恢复' : '运维与追踪' }
+    state.detail = { title: item.title, location: '运维与追踪' }
   } catch {
     if (token === state.sequence) ElMessage.error('通知读取失败，请重新加载。')
   }
@@ -102,6 +107,8 @@ onMounted(() => load())
     <div class="panel-header workspace-top">
       <h1>工作台</h1>
       <div>
+        <el-button v-if="canMaintain(identity)" tag="a" href="/maintenance"
+          :disabled="state.pending || busy">本地维护</el-button>
         <el-button :disabled="state.pending || busy" @click="refresh">刷新</el-button>
         <el-button :disabled="busy" @click="onLogout">退出</el-button>
       </div>
