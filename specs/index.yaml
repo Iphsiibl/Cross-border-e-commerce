@@ -176,7 +176,7 @@ tasks:
       账期 A 核对 T1 利润、四对匹配和差异。分别回放缺汇率、缺共同明细、跨期和并发更正。
   T-802:
     title: 锁期、双退款视图、差异复核与历史导出
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-596, ACC-597, ACC-598]
     depends_on: [T-801]
     write_scope:
@@ -187,6 +187,13 @@ tasks:
       - apps/platform/README.md
       - tests/platform
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/platform/test_period_review.py
+      - tests/platform/test_period_analysis.py
+      - tests/platform/test_period_exports.py
+      - tests/platform/test_period_review_web.py
+      - tests/platform/test_review_flow.py
+      - tests/platform/verify_review_stack.py
     verify: |-
       python -m pytest -q tests/finance tests/platform
       对照 T1 和 T2 跨重启导出，核对证据与人工关闭，验证未分配、重复退款、并发复核及越权。
