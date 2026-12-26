@@ -22,7 +22,7 @@ const progress = {
 const versions = [['app', '应用版本'], ['database', '数据库版本'], ['spec', '规格版本']]
 const totals = [
   ['records', '复算记录'], ['imports', '导入明细'], ['jobs', '同步任务'],
-  ['grants', '授权对象'], ['events', '审计事件'],
+  ['snapshots', '账期快照'], ['grants', '授权对象'], ['events', '审计事件'],
 ]
 
 function time(value) {
@@ -150,7 +150,7 @@ onBeforeUnmount(() => {
 .metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); padding: 14px 18px; gap: 12px;
   border-radius: 8px; background: #eff6f5; }
 dt { color: var(--muted); font-size: 13px; }
-.totals { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.totals { grid-template-columns: repeat(3,minmax(0,1fr)); }
 dd { margin: 0; font-weight: 600; }
 .locations { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; }
 .checks { display: flex; flex-wrap: wrap; gap: 8px; }
