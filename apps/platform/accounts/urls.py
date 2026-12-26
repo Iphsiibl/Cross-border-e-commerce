@@ -13,5 +13,7 @@ urlpatterns = [
     path("auth/login", views.login, name="api-login"),
     path("auth/logout", views.logout, name="api-logout"),
     path("auth/third-party", views.third_party_status, name="api-third-party"),
+    path("auth/switch-identity", views.switch_identity, name="api-switch-identity"),
     path("session", views.current_session, name="api-session"),
+    path("accounts", views.account_collection, name="api-accounts"),
 ]

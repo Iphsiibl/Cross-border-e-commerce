@@ -8,6 +8,7 @@ from config import views
 
 urlpatterns = [
     path("api/", include("accounts.urls")),
+    path("api/", include("workspaces.urls")),
     # 单页应用前端路由：除 /api/ 与 /static/ 外都返回前端入口。
     re_path(r"^(?!api/|static/)[^.]*$", views.spa_index, name="spa-index"),
 ]

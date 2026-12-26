@@ -5,41 +5,18 @@
 
 from __future__ import annotations
 
-import json
-
-from django.http import JsonResponse
 from django.views.decorators.http import require_GET, require_POST
 
 from accounts import providers, services
+from accounts.http import (
+    BadRequest,
+    error_response as _error,
+    json_response as _json,
+    protected,
+    read_payload as _read_payload,
+)
+from accounts.models import WorkspaceMembership
 from workspaces.services import WorkspaceNotConfigured
-
-
-class BadRequest(Exception):
-    """请求正文不合法。"""
-
-
-def _json(payload: dict, status: int = 200) -> JsonResponse:
-    return JsonResponse(payload, status=status, json_dumps_params={"ensure_ascii": False})
-
-
-def _error(code: str, detail: str, status: int, errors: list[str] | None = None) -> JsonResponse:
-    payload: dict = {"code": code, "detail": detail}
-    if errors:
-        payload["errors"] = errors
-    return _json(payload, status=status)
-
-
-def _read_payload(request) -> dict:
-    raw = request.body
-    if not raw:
-        return {}
-    try:
-        data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-        raise BadRequest("请求正文不是合法 JSON。") from exc
-    if not isinstance(data, dict):
-        raise BadRequest("请求正文必须是 JSON 对象。")
-    return data
 
 
 @require_GET
@@ -126,3 +103,98 @@ def current_session(request):
 def third_party_status(request):
     """第三方登录扩展点状态。本版不启用任何外部身份提供方。"""
     return _json({"enabled": providers.is_enabled(), "providers": sorted(providers.enabled_providers())})
+
+
+@protected
+def account_collection(request):
+    """账号集合：GET 读取本工作区的账号，POST 建立账号。
+
+    账号列表与账号计数取同一集合：只统计本工作区的启用账号，已停用账号不计入
+    计数，默认不显示；可另开含停用账号的开关（Q-245）。
+    """
+    if request.method == "GET":
+        return _list_accounts(request)
+    if request.method == "POST":
+        return _create_account(request)
+    return _error("method_not_allowed", "不支持的请求方法。", 405)
+
+
+def _list_accounts(request):
+    scope = request.platform_scope
+    include_disabled = str(request.GET.get("include_disabled") or "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+        "on",
+    }
+    memberships = (
+        WorkspaceMembership.objects.filter(workspace=scope.workspace, is_active=True)
+        .select_related("account", "account__user", "shop")
+        .order_by("account_id")
+    )
+    items: list[dict] = []
+    enabled_total = 0
+    for membership in memberships:
+        account = membership.account
+        if not account.is_active:
+            if not include_disabled:
+                continue
+        else:
+            enabled_total += 1
+        items.append(
+            {
+                "username": account.user.username,
+                "role": membership.role,
+                "role_label": membership.role_label,
+                "workspace": membership.workspace.code,
+                "shop": membership.shop.code,
+                "enabled": account.is_active,
+            }
+        )
+    return _json({"items": items, "total": enabled_total})
+
+
+def _create_account(request):
+    scope = request.platform_scope
+    try:
+        payload = _read_payload(request)
+    except BadRequest as exc:
+        return _error("invalid_input", str(exc), 400)
+    try:
+        result = services.create_account(
+            scope,
+            username=str(payload.get("username") or ""),
+            password=str(payload.get("password") or ""),
+            role=str(payload.get("role") or ""),
+            shop_code=str(payload.get("shop_code") or ""),
+        )
+    except services.RoleNotPermitted as exc:
+        return _error("role_not_permitted", str(exc), 403)
+    except services.DuplicateAccount as exc:
+        return _error("account_exists", str(exc), 409)
+    except services.InvalidSetup as exc:
+        return _error("invalid_input", "输入不合法。", 400, errors=exc.errors)
+    return _json(result.to_payload(), status=201)
+
+
+@require_POST
+@protected
+def switch_identity(request):
+    """身份切换入口。
+
+    本版不提供身份切换：切换到演示身份或演示工作区的请求一律被拒绝，
+    不建立目标身份的会话，也不返回目标工作区的店铺、记录与汇总数（ACC-532）。
+    """
+    scope = request.platform_scope
+    try:
+        payload = _read_payload(request)
+    except BadRequest as exc:
+        return _error("invalid_input", str(exc), 400)
+    try:
+        services.switch_identity(scope, target_username=str(payload.get("username") or ""))
+    except services.WorkspaceScopeDenied as exc:
+        services.log_scope_denial(request, str(exc))
+        return _error(services.WORKSPACE_SCOPE_DENIED_CODE, str(exc), 403)
+    except services.IdentitySwitchNotAvailable as exc:
+        return _error("identity_switch_not_available", str(exc), 403)
+    return _error("identity_switch_not_available", "本版本不提供身份切换入口。", 403)

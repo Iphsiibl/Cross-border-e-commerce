@@ -743,7 +743,7 @@ tasks:
       M1 口径定稿（2026-12-26）：业务工作区的编号、显示名、站点、时区、币种与来源标注一律取本机显式配置（管理员显式提供或由 Compose 环境变量传入），缺任一必需取值时拒绝创建且不写入任何业务事实，演示工作区不受影响（Q-231）；「仅监听本机回环地址」按宿主机端口只发布到 127.0.0.1、应用只接受回环 Host、外部主机地址连接不成立三条同时成立判定，容器内进程监听 0.0.0.0 不算违规，ACC-520 与 ACC-526 按这三条举证且拒绝方向不放宽（Q-233）。
   T-602:
     title: 交付工作区隔离与跨工作区访问被拒
-    status: TODO
+    status: IN_REVIEW
     accepts: [ACC-527, ACC-528, ACC-529, ACC-530, ACC-531, ACC-532, ACC-533, ACC-534]
     depends_on: [T-601]
     write_scope:
@@ -757,6 +757,14 @@ tasks:
       - apps/platform/requirements-dev.lock.txt
       - tests/platform
     questions: [Q-013, Q-027, Q-038, Q-045, Q-049]
+    tests:
+      - tests/platform/test_acc527_workspace_creation.py
+      - tests/platform/test_acc528_cross_workspace_denied.py
+      - tests/platform/test_acc530_explicit_workspace_code.py
+      - tests/platform/test_acc531_counts_after_filter.py
+      - tests/platform/test_acc532_no_identity_switch.py
+      - tests/platform/test_acc533_session_boundary.py
+      - tests/platform/test_acc534_concurrent_isolation.py
     verify: |-
       python -m pytest -q tests/platform
       python -m pytest -q
