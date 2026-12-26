@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 import sys
 from pathlib import Path
 
@@ -34,6 +35,8 @@ GUNICORN_ARGS = [
 def main() -> None:
     import django
 
+    # 每次启动覆盖旧值。后续独立 worker 重建沿用同一个主进程的标识。
+    os.environ["PLATFORM_SESSION_BOOT_ID"] = secrets.token_hex(32)
     django.setup()
 
     from django.core.management import call_command

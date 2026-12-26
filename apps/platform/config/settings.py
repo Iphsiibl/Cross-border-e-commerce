@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -122,7 +123,9 @@ AUTH_PASSWORD_VALIDATORS = [
 
 AUTHENTICATION_BACKENDS = ["django.contrib.auth.backends.ModelBackend"]
 
-SESSION_ENGINE = "django.contrib.sessions.backends.db"
+SESSION_ENGINE = "accounts.sessions"
+# 容器入口为同一服务的全部 worker 提供统一标识。单进程开发服务自行生成。
+SESSION_BOOT_ID = os.environ.get("PLATFORM_SESSION_BOOT_ID") or secrets.token_hex(32)
 SESSION_COOKIE_NAME = "platform_sessionid"
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"

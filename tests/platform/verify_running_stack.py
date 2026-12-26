@@ -529,7 +529,7 @@ def main(argv: list[str] | None = None) -> int:
                  again[0] == 200 and read_identity(again[1]) == identity, f"状态码 {again[0]}")
 
     if args.restart_command:
-        # ACC-524：重启服务后原账号仍可登录，已退出的会话仍被拒。
+        # ACC-524：重启服务后原账号仍可登录，已退出及活动会话均被拒。
         active_cookie = client.cookie("platform_sessionid")
         completed = subprocess.run(
             args.restart_command,
@@ -562,15 +562,15 @@ def main(argv: list[str] | None = None) -> int:
             status == 401,
             f"状态码 {status} {body.strip()[:80]}",
         )
-        # Q-228 未确认：只作观察记录，不计入验收成败，也不作为门槛。
         still = Client(args.base_url)
         status, body, _ = still.call(
             "/api/session",
             headers={"Cookie": f"platform_sessionid={active_cookie}"},
         )
-        print(
-            "[观察] Q-228（未确认，仅记录不计入验收）重启后未退出的会话实际表现为 "
-            f"状态码 {status}"
+        result.check(
+            "ACC-524 重启前仍活动的会话被拒并要求重新登录",
+            bool(active_cookie) and status == 401 and "请先登录" in body,
+            f"状态码 {status}",
         )
         after = client.call(
             "/api/auth/login",
