@@ -70,25 +70,25 @@ onBeforeUnmount(() => {
   <section class="workspace operations" :aria-busy="state.pending">
     <div class="panel-header workspace-top">
       <h1>运维首页</h1>
-      <div>
+      <div class="toolbar">
         <el-button tag="a" href="/">返回工作台</el-button>
         <el-button :loading="state.pending" @click="refresh">刷新</el-button>
       </div>
     </div>
-    <div v-if="data" class="session-band">
-      <div v-for="(label, key) in metrics" :key="key">
-        <span class="meta">{{ label }}</span>
-        <strong>{{ data.metrics[key] }}</strong>
-      </div>
-    </div>
-    <section v-if="data" class="surface">
+    <section v-if="data" class="surface health">
       <div class="panel-header">
-        <h2 :class="{ warning: data.degraded }">{{ data.degraded ? '监控降级' : '监控正常' }}</h2>
+        <h2 class="health-title" :class="{ warning: data.degraded }">{{ data.degraded ? '监控降级' : '监控正常' }}</h2>
         <small class="muted">{{ identity.workspace.display_name }} · 仅显示当前授权范围</small>
       </div>
       <p v-if="data.degraded" class="muted">追踪关闭或采集不可用时，仍可查询本地脱敏日志。</p>
       <el-alert v-for="(alert, index) in data.alerts" :key="index" type="warning"
         :title="alert" show-icon :closable="false" />
+      <dl class="metrics" aria-label="本机资源">
+        <div v-for="(label, key) in metrics" :key="key">
+          <dt>{{ label }}</dt>
+          <dd>{{ data.metrics[key] }}</dd>
+        </div>
+      </dl>
     </section>
     <OperationsSummary v-if="data && state.summary" :summary="state.summary" />
     <el-alert v-else-if="data && state.summaryError" :title="state.summaryError" type="warning" :closable="false" />
@@ -97,7 +97,7 @@ onBeforeUnmount(() => {
         <h2>复算链路</h2>
         <span class="muted">{{ submitted ? '精确查询' : '最近 50 条内筛选' }}</span>
       </div>
-      <form class="search" @submit.prevent="search(query)">
+      <form class="search" role="search" aria-label="复算链路" @submit.prevent="search(query)">
         <el-input v-model.trim="query" aria-label="追踪编号" placeholder="输入 32 位追踪编号" clearable />
         <el-button native-type="submit" type="primary">查询</el-button>
         <el-button @click="search('')">重置</el-button>
@@ -117,7 +117,7 @@ onBeforeUnmount(() => {
         </div>
         <p v-if="!current" class="empty">当前范围内没有匹配的链路，可重置筛选或使用完整追踪编号查询。</p>
         <div v-else class="split">
-          <div class="results" aria-label="匹配的链路">
+          <div class="results" role="group" aria-label="匹配的链路">
             <button v-for="row in rows" :key="row.trace_id" class="board-row"
               :aria-pressed="row === current" @click="selected = row.trace_id">
               <strong>{{ operations[row.operation] || '复算' }} {{ row.record_id ? '#' + row.record_id : '' }}</strong>
@@ -167,27 +167,43 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .operations { overflow-wrap: anywhere; font-size: 14px; font-variant-numeric: tabular-nums; }
-.session-band { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.toolbar { display: flex; gap: 8px; flex-wrap: wrap; }
+.toolbar .el-button, .search .el-button { margin: 0; }
+.health-title { display: flex; align-items: center; gap: 10px; color: #087356; }
+.health-title::before { content: ''; width: 9px; height: 9px; border-radius: 50%; background: currentColor; }
 .warning { color: #a43b13; }
-a { color: var(--el-color-primary); text-underline-offset: 4px; }
-.search, .filters { display: flex; align-items: center; gap: 10px; margin: 12px 0; }
-.search .el-button { margin: 0; }
+.health .el-alert { margin-top: 8px; }
+.metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin: 14px 0 0; }
+.metrics > div { padding-left: 14px; border-left: 2px solid #d5e2ff; }
+dt { color: var(--muted); font-size: 13px; }
+dd { margin: 6px 0 0; font-weight: 600; font-size: 15px; line-height: 1.5; }
+a:not(.el-button) { color: var(--el-color-primary); text-underline-offset: 4px; }
+.search, .filters { display: flex; align-items: center; gap: 10px; margin: 14px 0; }
+.search .el-input { flex: 1; min-width: 0; }
 .filters { flex-wrap: wrap; }
-.filters > :is(.el-input, .el-select) { width: 195px; }
+.filters > :is(.el-input, .el-select) { width: min(195px, 100%); }
 .split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 24px; margin-top: 20px; }
 .results { max-height: 375px; overflow-y: auto; }
 .results button { padding: 14px; }
 .results small { width: 100%; }
-.results button[aria-pressed=true] { background: #eaf5f3; box-shadow: inset 3px 0 var(--el-color-primary); }
+.results button[aria-pressed=true] { background: #eef4ff; box-shadow: inset 3px 0 var(--el-color-primary); }
+.results button:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: -2px; }
+code { font-family: Consolas, monospace; font-size: 13px; }
 ol { padding: 0; }
-li { display: grid; grid-template-columns: 180px 1fr auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
+li { display: grid; grid-template-columns: minmax(0, 180px) minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-top: 1px solid var(--rule); }
 meter { width: 100%; min-width: 0; }
 @media (max-width: 760px) {
-  .session-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .split { grid-template-columns: minmax(0, 1fr); }
   .results { max-height: 180px; }
+  li { grid-template-columns: minmax(0, 1fr) minmax(0, auto); gap: 4px 10px; }
+  meter { grid-row: 2; grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  .metrics > div { padding-left: 8px; }
   .search { flex-wrap: wrap; }
-  li { grid-template-columns: 1fr auto; }
-  meter { display: none; }
+  .search .el-input { flex-basis: 100%; }
+  .filters > :is(.el-input, .el-select) { width: 100%; }
+  .el-button { min-height: 40px; }
 }
 </style>
