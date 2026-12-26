@@ -9,35 +9,7 @@ from pathlib import Path
 
 from openpyxl import Workbook
 
-from .files import FileError, TEMPLATE_NOTE
-
-_COMMON = {"record_id": TEMPLATE_NOTE, "shop": "店铺编号"}
-_LINE = {**_COMMON, "order_no": "订单号", "line_no": "订单行号，保留前导零"}
-_MATCH = {
-    **_COMMON, "order_no": "订单号", "transaction_type": "交易类型",
-    "currency": "币种", "period": "匹配账期 YYYY-MM", "detail_id": "双方共同明细号",
-    "rate_version": "费率版本，未知留空", "basis": "费率依据，未知留空",
-}
-FIELDS = {
-    "orders": {
-        **_LINE, "sku": "店铺 SKU", "asin": "可选 ASIN", "transaction_date": "交易日 YYYY-MM-DD",
-        "quantity": "数量", "currency": "币种", "sales": "整行标价销售（主单位）",
-        "discount": "折扣（主单位）", "refund": "退款（主单位）", "received": "已收款（主单位，未知留空）",
-    },
-    "fees": {
-        **_LINE, "fee_type": "费用类型 cost / platform_fee / fulfillment_fee / ad_fee",
-        "amount": "金额（主单位）", "currency": "币种", "scope": "费用范围", "basis": "来源依据",
-    },
-    "rates": {
-        **_COMMON, "rate_date": "适用日 YYYY-MM-DD", "direction": "币对与方向 USD/CNY（1 美元对应人民币数）",
-        "rate": "十进制汇率", "rate_source": "汇率来源", "rate_version": "汇率版本",
-    },
-    "expected": {**_MATCH, "expected_amount": "带符号预期金额（主单位）"},
-    "actual": {
-        **_MATCH, "amount": "非负金额大小（主单位）", "sign_semantics": "收或扣",
-        "original_period": "原交易周期", "settlement_period": "结算周期",
-    },
-}
+from .files import FIELDS, FileError
 
 # 此处只存初始独立输入，不从利润或预期推导实际结算。
 _ROWS = {

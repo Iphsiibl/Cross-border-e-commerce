@@ -170,3 +170,38 @@ def test_580_template_notes_align_when_opened_as_grid():
     filled = data + b"001,US-01,O1,001,A-01,,2026-11-10,1,USD,1000,50,100,950\r\n"
     row, = read_rows(filled, "csv")
     assert row.line == 3 and row.values["record_id"] == "001"
+
+
+@pytest.mark.parametrize("change", ["record", "description", "header"])
+def test_581_only_exact_template_description_is_skipped(change):
+    fields = FIELDS["rates"]
+    header = list(fields)
+    row = list(fields.values())
+    if change == "record":
+        row[1:] = ["US-01", "2026-11-10", "USD/CNY", "7", "DEMO-FX", "FX1"]
+    elif change == "description":
+        row[-1] += " "
+    else:
+        header[-1] = "changed"
+    data = io.StringIO(newline="")
+    csv.writer(data).writerows([header, row])
+    saved, = read_rows(data.getvalue().encode(), "csv")
+    assert saved.line == 2 and saved.values == dict(zip(header, row))
+
+
+@pytest.mark.parametrize("data", [b"", b"\r\na,b", b" ,id\n1,2"])
+def test_582_empty_csv_headings(data):
+    with pytest.raises(FileError, match="表头"):
+        read_rows(data, "csv")
+
+
+def test_582_blank_xlsx_header_does_not_promote_record():
+    with pytest.raises(FileError, match="表头"):
+        read_rows(workbook([[], ["US-01", "001"]]), "xlsx")
+
+
+def test_582_broken_xlsx_sheet_reference():
+    book = change_part(workbook([["id"], ["001"]]), "xl/_rels/workbook.xml.rels",
+                       lambda xml: xml.replace(b"sheet1.xml", b"missing.xml"))
+    with pytest.raises(FileError, match="工作簿"):
+        read_rows(book, "xlsx")

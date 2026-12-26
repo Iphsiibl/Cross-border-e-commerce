@@ -18,6 +18,34 @@ from openpyxl.utils.cell import column_index_from_string
 TEMPLATE_NOTE = "#字段说明：稳定的来源记录号"
 
 
+_COMMON = {"record_id": TEMPLATE_NOTE, "shop": "店铺编号"}
+_LINE = {**_COMMON, "order_no": "订单号", "line_no": "订单行号，保留前导零"}
+_MATCH = {
+    **_COMMON, "order_no": "订单号", "transaction_type": "交易类型",
+    "currency": "币种", "period": "匹配账期 YYYY-MM", "detail_id": "双方共同明细号",
+    "rate_version": "费率版本，未知留空", "basis": "费率依据，未知留空",
+}
+FIELDS = {
+    "orders": {
+        **_LINE, "sku": "店铺 SKU", "asin": "可选 ASIN", "transaction_date": "交易日 YYYY-MM-DD",
+        "quantity": "数量", "currency": "币种", "sales": "整行标价销售（主单位）",
+        "discount": "折扣（主单位）", "refund": "退款（主单位）", "received": "已收款（主单位，未知留空）",
+    },
+    "fees": {
+        **_LINE, "fee_type": "费用类型 cost / platform_fee / fulfillment_fee / ad_fee",
+        "amount": "金额（主单位）", "currency": "币种", "scope": "费用范围", "basis": "来源依据",
+    },
+    "rates": {
+        **_COMMON, "rate_date": "适用日 YYYY-MM-DD", "direction": "币对与方向 USD/CNY（1 美元对应人民币数）",
+        "rate": "十进制汇率", "rate_source": "汇率来源", "rate_version": "汇率版本",
+    },
+    "expected": {**_MATCH, "expected_amount": "带符号预期金额（主单位）"},
+    "actual": {
+        **_MATCH, "amount": "非负金额大小（主单位）", "sign_semantics": "收或扣",
+        "original_period": "原交易周期", "settlement_period": "结算周期",
+    },
+}
+
 class FileError(ValueError):
     """输入不合法，整份文件都不能进入预检。"""
 
@@ -60,8 +88,9 @@ def _csv(text: str):
                 return
             if not row:
                 continue
-            if (line == 2 and header[0] == "record_id" and len(row) == len(header)
-                    and row[0] == TEMPLATE_NOTE):
+            if line == 2 and any(
+                header == list(fields) and row == list(fields.values()) for fields in FIELDS.values()
+            ):
                 continue
             yield line, [s or None for s in row]
     except csv.Error as exc:
@@ -129,6 +158,8 @@ def _sheet_rows(sheet, shared: list[str | None]):
                 raise FileError(f"第 {line} 行含不支持的单元格。")
             cells.extend([None] * (column - len(cells) - 1))
             cells.append(value)
+        if not width and (line != 1 or not cells):
+            raise FileError("工作表首行缺少表头。")
         if not any(v is not None for v in cells):
             continue
         width = width or len(cells)
