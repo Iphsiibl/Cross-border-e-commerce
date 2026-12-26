@@ -121,7 +121,7 @@ tasks:
       独立进程回放重复页、并发领取、延迟退款、字段变化、限流、中断恢复和撤权。区分替身、授权抽样和完整账期证据。
   T-705:
     title: 质量检查、来源配置与冲突复核
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-593]
     depends_on: [T-704]
     write_scope:
@@ -141,13 +141,16 @@ tasks:
       - tests/platform/test_quality_core.py
       - tests/platform/test_quality_web.py
       - tests/platform/verify_quality_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 dc90445、1c2ee24 和 b737653。ACC-593 三种格式合成 19 行只提示 P3/S3 费率缺失。预检、使用前和独立进程定时扫描检出关联失败，另以异常样例验证缺项、重复、异常、过期、权限与版本变化。Edge 和隔离 PostgreSQL 运行 python tests/platform/verify_quality_stack.py --project m1verify705x --port 36424，手工 1400 与合成 ERP 文件 1450 候选隔离，原手录不符先补原值。来源规则 V1、空依据和只读拒绝、并发采纳仅一胜、版本 1/2 均可读，恢复后回到待核。
+      独立复核数据 98、内核 11、前端 18 项，集成 38 项。Django check、无待生成迁移、npm run build 成功，主包 1027.79 kB 体积提示。V1.2 python -m pytest -q 首轮全仓 4175 项通过。独立复核发现待补再更正、同源改价及反向关联可绕过手录成本核对，修复后新增候选来源与经办人，定向 60 项和 Edge 复测通过。追加行号变更后重核手录成本，独立反例及集成 137 项通过。无外部 ERP 店仓授权组合，实取分类样本、完整账期、独立实账与模型实调未验证。
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
       核验三类扫描入口、来源版本、成本冲突隔离与人工取证、更正后历史可读。完成 V1.2 离线回归。
   T-801:
     title: 固定账期快照并复用利润桥及结算匹配
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-594, ACC-595]
     depends_on: [T-103, T-104, T-105, T-705]
     write_scope:
