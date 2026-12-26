@@ -36,7 +36,7 @@ tasks:
       按 V1.4-supply 验收演练逐条核对，独立演示数据库复验授权、并发、历史、备份及恢复，真实联调另列。
   T-921:
     title: 选品来源、九阶段评审与广告实验
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-604, ACC-605, ACC-606, ACC-607]
     depends_on: [T-911, T-210, T-402]
     write_scope:
@@ -50,6 +50,21 @@ tasks:
       - deploy/compose
       - tests/platform
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/platform/test_market_access.py
+      - tests/platform/test_market_research.py
+      - tests/platform/test_campaign_analysis.py
+      - tests/platform/test_domain_web.py
+      - tests/platform/test_quality_web.py
+      - tests/platform/test_offline_milestone.py
+      - tests/platform/test_import_backup.py
+      - tests/platform/test_review_flow.py
+      - tests/platform/test_sync_worker.py
+      - tests/platform/test_domain_access.py
+      - tests/platform/test_market_web.py
+      - tests/platform/test_campaign_web.py
+      - tests/platform/verify_market_stack.py
+      - tests/platform/verify_offline_stack.py
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
