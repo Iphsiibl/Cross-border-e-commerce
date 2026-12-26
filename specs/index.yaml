@@ -3,7 +3,7 @@
 tasks:
   T-911:
     title: 供应链补货、受控采购及分批到货
-    status: IN_PROGRESS
+    status: IN_REVIEW
     accepts: [ACC-601, ACC-602, ACC-603]
     depends_on: [T-803, T-305, T-308, T-309, T-310]
     write_scope:
@@ -16,6 +16,16 @@ tasks:
       - deploy/compose
       - tests/platform
     questions: [Q-038, Q-045, Q-049]
+    tests:
+      - tests/platform/test_domain_access.py
+      - tests/platform/test_domain_web.py
+      - tests/platform/test_stock_planning.py
+      - tests/platform/test_purchasing.py
+      - tests/platform/test_supply_web.py
+      - tests/platform/test_import_backup.py
+      - tests/platform/test_review_flow.py
+      - tests/platform/test_sync_worker.py
+      - tests/platform/verify_supply_stack.py
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
