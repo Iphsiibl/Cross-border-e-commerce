@@ -73,6 +73,14 @@ def _trace_result(raw: bytes, trace_id: str) -> dict:
     ]}}
 
 
+def _asset_urls(body: bytes) -> bytes:
+    # 浏览器可能在 Jaeger 设置动态 base 之前就预取模块，避免误请求 trace/static。
+    root = PREFIX.encode("ascii") + b"static/"
+    for attribute in (b'href="', b'src="'):
+        body = body.replace(attribute + b"./static/", attribute + root)
+    return body
+
+
 def _unavailable():
     return error_response("jaeger_unavailable", "链路暂不可用，请返回运维首页查看本地脱敏日志。", 503)
 
@@ -104,6 +112,7 @@ def proxy(request, resource=""):
         if target:
             if content_type != "text/html":
                 raise ValueError
+            body = _asset_urls(body)
         elif content_type not in {
             "application/javascript", "text/javascript", "text/css", "font/woff2", "font/woff",
             "font/ttf", "image/png", "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon",

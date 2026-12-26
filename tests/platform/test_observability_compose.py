@@ -64,3 +64,12 @@ def test_timeout_is_not_proof_of_jaeger_refusal(monkeypatch):
             smoke.check_refusal()
     result.return_value = errno.ECONNREFUSED
     smoke.check_refusal()
+
+
+def test_jaeger_preload_does_not_resolve_under_trace_route():
+    from observability.jaeger import _asset_urls
+
+    page = b'<link href="./static/ui.css"><script src="./static/bundle.js"></script>'
+    expected = b'<link href="/operations/jaeger/static/ui.css"><script src="/operations/jaeger/static/bundle.js"></script>'
+    assert _asset_urls(page) == expected
+    assert _asset_urls(expected) == expected

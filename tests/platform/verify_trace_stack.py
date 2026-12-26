@@ -22,13 +22,21 @@ def inspect_container(name, field):
 
 def check_refusal():
     with socket.socket() as client:
-        client.settimeout(2)
+        # Windows 回环拒绝可能需超过两秒。仅 10061 / ECONNREFUSED 是通过证据。
+        client.settimeout(10)
         result = client.connect_ex(("127.0.0.1", 16686))
         if result not in (errno.ECONNREFUSED, 10061):
             raise RuntimeError(f"未证实 Jaeger 拒绝直连，连接结果 {result}")
 
 
-def verify(port, project, disabled=False):
+def exhausted_budget(name):
+    restarts = inspect_container(name, "RestartCount")
+    budget = inspect_container(name, "HostConfig.RestartPolicy.MaximumRetryCount")
+    return (inspect_container(name, "State.Status") == "exited"
+            and budget > 0 and restarts == budget)
+
+
+def verify(port, project, disabled=False, exhausted=False):
     if not __debug__:
         raise RuntimeError("验收必须启用 Python 断言。")
     if not re.fullmatch("m1verify[a-z0-9]+", project):
@@ -40,7 +48,11 @@ def verify(port, project, disabled=False):
         raise RuntimeError("专属回环端口与实际绑定不符。")
     for container in (collector, jaeger):
         mapping = inspect_container(container, "NetworkSettings.Ports")
-        assert not any(mapping.values()) and inspect_container(container, "State.Running")
+        assert not any(mapping.values())
+        if exhausted and container == collector:
+            assert exhausted_budget(collector)
+        else:
+            assert inspect_container(container, "State.Running")
         print("PASS", container, "宿主机端口映射", mapping)
     check_refusal()
     print("PASS 宿主机直连 127.0.0.1:16686 被拒")
@@ -109,7 +121,7 @@ def verify(port, project, disabled=False):
     barrier = Barrier(2)
     with ThreadPoolExecutor(max_workers=2) as pool:
         list(pool.map(read_one, ids, [barrier, barrier]))
-    if not disabled:
+    if not disabled and not exhausted:
         assert not state["degraded"] and trace["exported"]
         for _ in range(12):
             status, raw, _ = admin.call(query)
@@ -132,6 +144,9 @@ def verify(port, project, disabled=False):
     assert not degraded["traces"][0]["exported"]
     read_one(degraded["traces"][0]["trace_id"])
     assert any(n["target"] == "#operations" for n in call(admin, "workbench")[1]["notifications"])
+    if exhausted:
+        assert exhausted_budget(collector)
+        print("PASS 采集器用尽重启次数后持续停止，业务服务仍可用")
     print("PASS", "手动关闭" if disabled else "采集器不可用", "降级、持续告警、日志、计算与审计")
 
 
@@ -139,6 +154,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--project", required=True)
-    parser.add_argument("--disabled", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--disabled", action="store_true")
+    mode.add_argument("--exhausted", action="store_true")
     args = parser.parse_args()
-    verify(args.port, args.project, args.disabled)
+    verify(args.port, args.project, args.disabled, args.exhausted)
