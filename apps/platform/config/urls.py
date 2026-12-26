@@ -7,6 +7,7 @@ from django.urls import include, path, re_path
 from config import views
 
 urlpatterns = [
+    path("", include("observability.urls")),
     path("", include("maintenance.urls")),
     path("api/", include("accounts.urls")),
     path("api/", include("workspaces.urls")),
