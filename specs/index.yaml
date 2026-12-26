@@ -61,7 +61,7 @@ tasks:
       在隔离演示环境手录 O1 后导入样例 A，核对来源、并发重传、更正版本、回滚、预览失效与撤权。保留初版及更正版本用于财务快照。
   T-706:
     title: 核对 S-002 只读订单客户端契约与拒绝访问行为
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-600]
     depends_on: [T-603]
     write_scope:
