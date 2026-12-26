@@ -12,10 +12,15 @@ from __future__ import annotations
 
 import os
 import secrets
+import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 REPO_DIR = BASE_DIR.parent.parent
+# Compose 将平台置于 /app，原利润桥位于 /app/src；本机源码在仓库根下。
+SOURCE_DIR = BASE_DIR / "src" if (BASE_DIR / "src").is_dir() else REPO_DIR / "src"
+if str(SOURCE_DIR) not in sys.path:
+    sys.path.insert(0, str(SOURCE_DIR))
 
 
 def _env_flag(name: str, default: bool = False) -> bool:
@@ -49,6 +54,7 @@ INSTALLED_APPS = [
     "accounts",
     "audit",
     "workbench",
+    "records",
     "workspaces",
 ]
 

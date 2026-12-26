@@ -10,6 +10,7 @@ from accounts import grants
 from accounts.models import WorkspaceMembership
 from accounts.services import Scope
 from audit.models import AuthorizationEvent
+from records import queries as records
 from workbench.models import Notification, ScopeEvent
 from workspaces.models import Shop
 
@@ -24,6 +25,8 @@ REASONS = {
     "account_denied": "无法访问该账号",
     "account_exists": "该账号已存在",
     "revision_conflict": "账号已变更，请刷新后重试",
+    "record_conflict": "记录已变更，请重读最新版本",
+    "record_write_failed": "记录写入失败，请刷新后重试",
     "missing_fields": "记录缺少必填项",
     "scope_denied": "缺少店铺授权",
 }
@@ -82,12 +85,10 @@ def select_shop(request: HttpRequest, code: object) -> None:
 
 
 def record_lists(scope: Scope, shop: Shop | None) -> tuple[list[dict], list[dict]]:
-    """T-605 在此提供两组 {id, order_id, sku, time, status}，当前尚无保存入口。
-
-    必须先限定 scope.workspace 和已授权的 shop，再按保存时间、编号倒序各取
-    RECENT_LIMIT 条。待补只取已保存且存在缺项的记录，未选店时两组均为空。
-    """
-    return [], []
+    """只呈现当前授权范围内的最新版本，每组至多 RECENT_LIMIT 条。"""
+    if shop is None:
+        return [], []
+    return records.summaries(scope, shop, RECENT_LIMIT)
 
 
 def failures(scope: Scope, shop: Shop | None) -> list[dict]:
@@ -104,6 +105,12 @@ def failures(scope: Scope, shop: Shop | None) -> list[dict]:
         for name, events in sources.items()
         for pk, time, reason in events.values_list("pk", "time", "reason")
     ]
+    if shop is not None:
+        items.extend(
+            {"id": f"record-{event.pk}", "time": event.time, "action": event.action,
+             "object_id": event.target_id, "reason": REASONS.get(event.reason, "操作未完成")}
+            for event in records.rejected(scope, shop)
+        )
     return sorted(items, key=lambda row: row["time"], reverse=True)
 
 
