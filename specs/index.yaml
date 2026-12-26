@@ -75,7 +75,7 @@ tasks:
       按 V1.5-operations 验收演练逐条核对，独立演示数据库复验授权、并发、历史、备份及恢复，真实联调另列。
   T-931:
     title: 模拟客服自动答复、退货与安全升级
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-608, ACC-609, ACC-610, ACC-611]
     depends_on: [T-921, T-505, T-503, T-501]
     write_scope:
@@ -104,6 +104,10 @@ tasks:
       - tests/platform/test_care_web.py
       - tests/platform/verify_care_stack.py
       - tests/platform/verify_offline_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 197c069。ACC-608 O2 外语咨询仅一次模拟答复，历史引用不变，撤回后不召回，逐级切换关键词、备用模型、模板及人工。ACC-609 五会话防重，未知回执恢复后仅查证，明确失败退避至上限，紧急停用不补发。ACC-610 注入拦截、冒烟通知与安全复核、并发补证冲突、抽查留痕、越权和导出拒绝。ACC-611 申请两件实收一件，退款与退货率未知，独立关闭数、受控留存与三类清理通过。
+      独立复核知识 36、工单 15、页面最终 6 项，独立集成树 99 项通过。Django check 与迁移检查通过，npm --prefix apps/platform/web run build 成功，入口 1031.80 kB 有体积提示。python -m pytest -q 全仓 4483 项通过。
+      verify_care_stack.py 与 verify_offline_stack.py --service 通过，独立 PostgreSQL 重启、回切、私有标记排查，断网联验账期、选品、广告与客服，另在本版重跑 verify_supply_stack.py 通过。Edge 四账号验证授权、发布、退货、重复来信提示、安全接收复核与抽查隐藏。Q-226 未定，仅合成回放和站内提醒，维护备份剔除私有内容，不恢复正文。未实调模型或渠道，无对外发送、退款或停售。
     verify: |-
       python -m pytest -q
       npm --prefix apps/platform/web run build
