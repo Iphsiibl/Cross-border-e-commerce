@@ -929,7 +929,7 @@ tasks:
       完成标准：服务重启前仍活动的所有会话标识在重启后访问受保护入口均被拒绝，客户端须重新登录；原账号使用原口令重新登录成功；重启前已退出的会话仍被拒绝。保留 T-601 原有验收证据并为本次新增规则单独记录结果。全仓回归通过。
   T-605:
     title: 交付单笔利润桥手录、保存、修订、审计与重启后查询
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-552, ACC-553, ACC-554, ACC-555, ACC-556, ACC-557, ACC-558, ACC-559, ACC-560, ACC-561]
     depends_on: [T-603, T-604, T-608]
     write_scope:
@@ -950,6 +950,9 @@ tasks:
       - tests/platform/test_calculation.py
       - tests/platform/test_platform_compose_contract.py
       - tests/platform/verify_record_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 178da99。ACC-552 CLI JSON 全字段一致，O1 净销售 850、贡献利润 300、贡献率 35.29%，已收款 950 对应净实收 850 和 ERP 530。ACC-553、554、556、561 无头 Edge 对真实 Compose 演示账号完成预览、保存、缺来源待补、补齐、历史与重启回读原版，三版可查，页面无外部请求。ACC-555、558 模拟数据库、通知及审计失败回滚与异常回执不报成功。ACC-557、559、560 PostgreSQL 双会话保存只建一条、修订仅一胜、冲突返回 409 及重读入口，跨店与查看者写入 403，工作台通知与已读状态在重启重登后保持。ACC-544～551 保存联动复核了空态、演示来源、实际操作者与身份隔离。
+      计算 14、记录 12、前端 13 项独立复核通过，python tests/platform/verify_record_stack.py --port 36424 --project m1verify605x 通过，Django check 与迁移一致性通过。npm run build 通过，主包 1006.41 kB 有既有体积提示。python -m pytest -q 全仓 3941 项通过。
     verify: |-
       python -m pytest -q tests/platform
       python -m pytest -q
@@ -957,7 +960,7 @@ tasks:
       M1 口径定稿（2026-12-26）：手工保存按工作区、店铺、来源、对象与来源记录号去重，订单号不能独自作为去重键（Q-237）；记录状态取「待补／已保存」两值，修订以版本关系单独记录（Q-238）；与 CLI 的逐项比对集限定为 CLI 已输出字段，四类口径按 FR-042 另行验证（Q-250）；O1 输入含已收款 950，净实收 850.00 与 ERP 口径 530.00 为显式输入（Q-254）；规则版本与汇率版本只留痕、不进入比对（Q-253）；复算链路步骤标识清单在本任务固定并写入 FR-091，作为 T-607 的比对基准（Q-259）；版本冲突返回 HTTP 409（Q-248）。
   T-606:
     title: 交付本地备份与恢复
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-562, ACC-563, ACC-564, ACC-565, ACC-566, ACC-567, ACC-568, ACC-569, ACC-570, ACC-571]
     depends_on: [T-605]
     write_scope:
