@@ -150,7 +150,7 @@ tasks:
       核验三类扫描入口、来源版本、成本冲突隔离与人工取证、更正后历史可读。完成 V1.2 离线回归。
   T-801:
     title: 固定账期快照并复用利润桥及结算匹配
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-594, ACC-595]
     depends_on: [T-103, T-104, T-105, T-705]
     write_scope:
@@ -168,12 +168,15 @@ tasks:
       - tests/platform/test_period_settlement.py
       - tests/platform/test_period_web.py
       - tests/platform/verify_period_stack.py
+    evidence: >-
+      2026-12-26 协调者按项目方授权复核 bd3ab06。ACC-594 三种格式、手录 O1 关联、固定店铺版本和时区截点，订单利润 300.00 与 80.00，净销售 1050.00、利润 380.00、贡献率 36.19%。缺汇率来源仅 O2 可算，循环汇率半分边界保留精确分数到展示，跨月移出后新快照不再纳入 S3。ACC-595 四对匹配、零未匹配，O1 多行，预期 820.00、实际 830.00，P3/S3 +10.00 不认定原因。缺共同号、异币、跨期、非法截点、撤权与计算失败回滚分别核对。python tests/platform/verify_period_stack.py --project m1verify801x --port 36424 在 PostgreSQL 与更正并发，两次复算仅一快照；更正后 820.00 与 820.00，利润不变，备份恢复可读 T1。Edge 手录及三格式导入后，从 SKU 下钻订单、历史汇率、差异与原行。
+      集成 python -m pytest -q tests/finance tests/platform 首轮 929 项，合入页面、时区及跨月修复后账期与离线组件 103 项通过。独立利润 114、精度增量 92、结算 142、前端 14、跨月更正 8 项，未构建树缺 dist 提示在主树构建后消失。独立结算树初次临时路径在仓库内，23 项备份拒绝，改用仓库外目录后 23 项复跑通过。Django 检查与迁移检查通过，npm run build 成功，主包 1028.65 kB 提示。另 V1.2 1c2ee24 离线全仓 4182 项通过。
     verify: |-
       python -m pytest -q tests/finance tests/platform
       账期 A 核对 T1 利润、四对匹配和差异。分别回放缺汇率、缺共同明细、跨期和并发更正。
   T-802:
     title: 锁期、双退款视图、差异复核与历史导出
-    status: TODO
+    status: IN_PROGRESS
     accepts: [ACC-596, ACC-597, ACC-598]
     depends_on: [T-801]
     write_scope:
