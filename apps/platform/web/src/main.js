@@ -1,13 +1,12 @@
 import { createApp } from 'vue'
 import {
-  ElAlert, ElButton, ElCard, ElCheckbox, ElCheckboxGroup, ElDialog, ElForm,
+  ElAlert, ElButton, ElCheckbox, ElCheckboxGroup, ElDialog, ElForm,
   ElFormItem, ElInput, ElOption, ElPagination, ElRadio, ElRadioGroup, ElSelect,
   ElTable, ElTableColumn, ElTag,
 } from 'element-plus'
 // 使用组件的样式入口，同时加载其依赖的基础样式、图标和浮层。
 import 'element-plus/es/components/alert/style/css'
 import 'element-plus/es/components/button/style/css'
-import 'element-plus/es/components/card/style/css'
 import 'element-plus/es/components/checkbox/style/css'
 import 'element-plus/es/components/checkbox-group/style/css'
 import 'element-plus/es/components/dialog/style/css'
@@ -30,7 +29,6 @@ import './styles.css'
 const app = createApp(App)
 app.use(ElAlert)
 app.use(ElButton)
-app.use(ElCard)
 app.use(ElCheckbox)
 app.use(ElCheckboxGroup)
 app.use(ElDialog)

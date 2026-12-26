@@ -1,8 +1,9 @@
 <script setup>
 import { onMounted, ref } from 'vue'
 import { api } from '../api'
+import UiIcon from './UiIcon.vue'
 
-const props = defineProps({ shop: String, quality: Boolean })
+const props = defineProps({ shop: String, quality: Boolean, active: String })
 defineEmits(['open'])
 const links = ref({})
 const failed = ref(false)
@@ -21,7 +22,16 @@ onMounted(async () => {
 </script>
 
 <template>
-  <el-button v-for="(title, name) in links" :key="name" @click="$emit('open', name)">{{ title }}</el-button>
-  <el-button v-if="urgent && !quality" type="danger" @click="$emit('open', 'care')">紧急工单待接收 · {{ urgent }}</el-button>
+  <template v-if="!quality && Object.keys(links).length">
+    <span class="nav-label">业务中心</span>
+    <button v-for="(title, name) in links" :key="name"
+      :aria-current="active === name ? 'page' : undefined" @click="$emit('open', name)">
+      <UiIcon :name="name" />{{ title }}
+    </button>
+  </template>
+  <template v-else-if="quality">
+    <el-button v-for="(title, name) in links" :key="name" @click="$emit('open', name)">{{ title }}</el-button>
+  </template>
+  <el-button v-if="urgent && !quality" class="urgent-queue" type="danger" @click="$emit('open', 'care')">紧急工单待接收 · {{ urgent }}</el-button>
   <small v-if="failed" class="muted">业务授权暂不可用，请刷新</small>
 </template>

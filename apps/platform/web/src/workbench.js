@@ -19,6 +19,12 @@ export function canSwitch(identity) {
   return identity.workspace.kind === 'demo' && identity.can_switch === true
 }
 
+export function activeSection(panel) {
+  if (!panel) return 'home'
+  if (panel.mode === 'domain') return panel.id
+  return panel.mode === 'detail' ? 'history' : panel.mode
+}
+
 export function openSession(identity) {
   return {
     identity, identities: [], board: null, accounts: null, includeDisabled: false,
