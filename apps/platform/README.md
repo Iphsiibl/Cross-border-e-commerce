@@ -67,10 +67,17 @@ npm run dev
 
 ## 一键启动（Docker Compose）
 
-先复制环境变量样例并按本机情况修改（`.env` 不入库）：
+首次安装时创建本机配置。已有实例须保留原有密钥、数据库口令及卷，先按下方「本地备份、恢复和升级」在隔离副本验证升级。
 
 ```powershell
-Copy-Item deploy/compose/.env.example deploy/compose/.env
+if (-not (Test-Path -LiteralPath deploy/compose/.env)) {
+    Copy-Item -LiteralPath deploy/compose/.env.example -Destination deploy/compose/.env
+}
+```
+
+在 `deploy/compose/.env` 设置独立的随机应用密钥和数据库口令，启用 `PLATFORM_BACKUP_DIR=/var/lib/platform-backups`。不要将该文件提交到仓库。确认项目名、端口和数据卷属于目标实例，再启动服务。
+
+```powershell
 docker compose -p m1-t601 -f deploy/compose/compose.yaml up -d --build
 ```
 
@@ -103,6 +110,8 @@ docker compose -p m1-t601 -f deploy/compose/compose.yaml exec app python manage.
 记录接口使用同源会话和 CSRF。预览与保存分别向 `/api/records/preview`、`/api/records` 提交含 `shop` 和 `inputs` 的 JSON。修订提交到 `/api/records/<id>/revise`。查询列表与详情必须提供当前 `shop`，列表可用 `order_id`、`as_of`、`status` 过滤。规则版本 `V1.1/FR-091/1` 对应 [FR-091](../../specs/platform/FR-091.yaml) 及其引用的 FR-042～045。
 
 ### 关于网络出口
+
+完整的 M1 断网验证见[断网验收](#m1-断网验收)。下面的单容器例子仅核对首次建号与会话，限一次性合成环境。
 
 `platform` 网络是**普通 bridge 网络，不是 `internal`**。原因是实测结论：Docker 不会为
 `internal` 网络上的容器建立端口映射（`NetworkSettings.Ports` 为空），发布到 127.0.0.1 的端口
@@ -247,16 +256,9 @@ npm run build
 (!) Some chunks are larger than 500 kB after minification.
 ```
 
-这是 **警告不是错误**：产物是单个 JS 包（约 990 KB，gzip 后约 320 KB）和单个 CSS 包
-（约 365 KB，gzip 后约 49 KB），主要来自 Element Plus 组件库整包引入。它对本机单用户工具
-可以接受，理由是：
-
-- 本机加载，不经公网，体积不影响用户体验；
-- 拆包会引入动态 import 的加载顺序与同源部署复杂度，收益与成本不匹配；
-- 产物完全在本机提供，不引用任何外部静态资源（ACC-526 要求）。
-
-若后续要减小体积，正确做法是按需引入 Element Plus 组件或路由级懒加载，
-而不是删减依赖或改构建配置；本版不做，属于优化项而非缺陷。
+V1.3 的入口 JS 约 1030 kB，gzip 后约 332 kB。账期、导入、同步和运维页面已有独立分包。
+本机服务提供全部静态资源，断网测试会检查外部引用。入口仍超过 Vite 的提示阈值，
+后续可评估按需加载 Element Plus 组件对首次加载时间的影响。
 
 ## V1.2 订单同步
 
