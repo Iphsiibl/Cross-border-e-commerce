@@ -59,6 +59,40 @@ SETUP = """
 """
 
 
+def test_562_actions_must_be_a_list_of_permissions():
+    check_js(SETUP + """
+        for(const actions of ['not-maintain','maintain',{},true,null,['not-maintain']]) {
+            assert.equal(canMaintain({actions}),false)
+        }
+    """)
+
+
+def test_565_malformed_preview_credentials_cannot_authorize_a_restore():
+    check_js(SETUP + """
+        for (const token of [{},[],true,1,'   ']) {
+            api.previewRestore=async()=>ok({...report,token})
+            await actions.preview('B1')
+            state.confirmed=true
+            await actions.restore()
+            assert.equal(writes,0)
+            assert.ok(state.error && !state.preview)
+        }
+    """)
+
+
+def test_566_invalid_previous_backup_id_never_signals_success():
+    check_js(SETUP + """
+        for (const previous_id of [[],{},true,1,'   ']) {
+            await actions.preview('B1')
+            api.restore=async()=>ok({previous_id})
+            state.confirmed=true
+            await actions.restore()
+            assert.equal(restored,0)
+            assert.ok(state.error && !state.message)
+        }
+    """)
+
+
 def test_562_no_shop_needed_and_403_clears_all_instance_data():
     check_js(SETUP + """
         assert.ok(canMaintain({actions:['maintain','backup','restore'],shop:{}}))
@@ -83,7 +117,7 @@ def test_563_571_success_refresh_and_unconfigured_or_failed_backup():
         await actions.backup()
         assert.equal(state.summary.last_success.id,'B2')
         assert.ok(state.message)
-        for (const fail of [async()=>bad(503,'备份目录不可写'), async()=>ok({},201),
+        for (const fail of [async()=>bad(503,'备份目录不可写'), async()=>ok({},201), async()=>ok({id:[]},201),
             async()=>{throw new Error('private')}]) {
             api.backup=fail
             await actions.backup()
@@ -127,7 +161,8 @@ def test_564_565_566_verified_is_not_previewed_and_preview_requires_confirmation
 def test_564_567_invalid_preview_or_failed_restore_never_reports_success():
     check_js(SETUP + """
         for (const data of [{id:'B2'},{valid:false},{token:''},{checks:[]},
-            {counts:{}},{versions:{}},{checks:[{name:'摘要',ok:false}]}]) {
+            {counts:{}},{versions:{}},{versions:{...versions,app:[]}},
+            {checks:[{name:{},ok:true}]},{checks:[{name:'摘要',ok:false}]}]) {
             api.previewRestore=async()=>ok({...report,token:'one-use',...data})
             await actions.preview('B1')
             assert.ok(state.error)

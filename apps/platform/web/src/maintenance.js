@@ -1,5 +1,9 @@
 export function canMaintain(identity) {
-  return identity?.actions?.includes('maintain') === true
+  return Array.isArray(identity?.actions) && identity.actions.includes('maintain')
+}
+
+function nonemptyText(value) {
+  return typeof value === 'string' && value.trim().length > 0
 }
 
 export function maintenanceState() {
@@ -7,11 +11,11 @@ export function maintenanceState() {
 }
 
 function validReport(data, id) {
-  return data?.id === id && data.valid === true &&
-    ['app', 'database', 'spec'].every(k => data.versions?.[k]) &&
+  return nonemptyText(id) && data?.id === id && data.valid === true &&
+    ['app', 'database', 'spec'].every(k => nonemptyText(data.versions?.[k])) &&
     ['records', 'grants', 'events'].every(k => Number.isSafeInteger(data.counts?.[k]) && data.counts[k] >= 0) &&
     Array.isArray(data.checks) && data.checks.length > 0 &&
-    data.checks.every(check => check?.name && check.ok === true)
+    data.checks.every(check => nonemptyText(check?.name) && check.ok === true)
 }
 
 export function maintenance(state, api, onRestored) {
@@ -62,7 +66,7 @@ export function maintenance(state, api, onRestored) {
   async function backup() {
     if (!state.summary) return
     const created = await run('backup', api.backup, (data, status) => {
-      if (status !== 201 || !data?.id) throw new Error()
+      if (status !== 201 || !nonemptyText(data?.id)) throw new Error()
       return data.id
     })
     if (created && !disposed) {
@@ -75,7 +79,7 @@ export function maintenance(state, api, onRestored) {
     if (!state.summary?.items.some(item => item.id === id)) return
     return run(preview ? 'preview' : 'verify',
       () => preview ? api.previewRestore(id) : api.verify(id), data => {
-        if (!validReport(data, id) || (preview && !data.token)) {
+        if (!validReport(data, id) || (preview && !nonemptyText(data.token))) {
           state.error = '无法确认备份完整性或版本，请检查备份后重新校验。'
           return
         }
@@ -90,7 +94,7 @@ export function maintenance(state, api, onRestored) {
     if (!approval || !state.confirmed || !state.preview || approval.id !== state.report?.id) return
     const { id, token } = approval
     return run('restore', () => api.restore(id, token), data => {
-      if (!data?.previous_id) throw new Error()
+      if (!nonemptyText(data?.previous_id)) throw new Error()
       dispose()
       onRestored()
     })
