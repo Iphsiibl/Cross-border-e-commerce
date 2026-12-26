@@ -48,6 +48,11 @@ export const api = {
   identities: () => request('/api/demo/identities'),
   selectIdentity: username => request('/api/demo/identity', { method: 'POST', body: { username } }),
   workbench: () => request('/api/workbench'),
+  syncJobs: () => request('/api/sync/jobs'),
+  syncPreview: body => request('/api/sync/preview', { method: 'POST', body }),
+  syncSubmit: body => request('/api/sync/jobs', { method: 'POST', body }),
+  syncAction: (id, action) => request('/api/sync/jobs/' + encodeURIComponent(id) + '/' + encodeURIComponent(action),
+    { method: 'POST', body: {} }),
   imports: params => request('/api/imports?' + query(params)),
   async importFile(kind, params) {
     if (!['template', 'sample', 'export'].includes(kind)) throw new Error()

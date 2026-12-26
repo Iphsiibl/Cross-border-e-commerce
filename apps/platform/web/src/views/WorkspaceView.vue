@@ -3,6 +3,7 @@ import { computed, defineAsyncComponent, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { api } from '../api'
 import { access } from '../imports'
+import { canSync } from '../sync'
 import { canMaintain } from '../maintenance'
 import { canOperate, recordTarget } from '../operations'
 import { canSwitch, loadWorkbench, localTarget, openSession } from '../workbench'
@@ -12,6 +13,7 @@ const emit = defineEmits(['logged-out'])
 const AccountManager = defineAsyncComponent(() => import('./AccountManager.vue'))
 const OrderEntry = defineAsyncComponent(() => import('./OrderEntry.vue'))
 const ImportView = defineAsyncComponent(() => import('./ImportView.vue'))
+const SyncView = defineAsyncComponent(() => import('./SyncView.vue'))
 const state = reactive(openSession(props.identity))
 const identity = computed(() => state.identity)
 const manager = computed(() => identity.value.actions.includes('manage'))
@@ -80,6 +82,7 @@ async function openNotice(item) {
     // 只处理已登记的本地锚点，不允许通知内容触发外部导航。
     const id = target.split('/')[1]
     if (id) return showRecords('detail', id)
+    if (target === '#sync' && canSync(identity.value)) return showRecords('sync', 'center')
     if (target === '#backup') {
       if (canMaintain(identity.value)) window.location.assign('/maintenance#backup')
       return
@@ -109,6 +112,8 @@ onMounted(() => load())
     <div class="panel-header workspace-top">
       <h1>工作台</h1>
       <div>
+        <el-button v-if="canSync(identity)" :disabled="state.pending || busy"
+          @click="showRecords('sync')">同步任务</el-button>
         <el-button v-if="canOperate(identity)" tag="a" href="/operations"
           :disabled="state.pending || busy">运维首页</el-button>
         <el-button v-if="canMaintain(identity)" tag="a" href="/maintenance"
@@ -154,6 +159,8 @@ onMounted(() => load())
 
     <el-alert v-if="state.error" type="error" :title="state.error" :closable="false" show-icon />
     <div v-else-if="!state.board" role="status" class="surface muted">正在读取工作台…</div>
+    <SyncView v-else-if="state.manual?.mode === 'sync' && canSync(identity)"
+      :key="state.sequence" :identity="identity" :center="state.manual.id === 'center'" @close="refresh" />
     <ImportView v-else-if="state.manual?.mode === 'imports' && access(identity) && state.board.shop"
       :key="state.sequence" :shop="state.board.shop" :identity="identity" @close="refresh" />
     <OrderEntry v-else-if="state.manual" :key="state.sequence" :shop="state.board.shop"

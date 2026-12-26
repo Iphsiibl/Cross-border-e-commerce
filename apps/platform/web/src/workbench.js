@@ -12,7 +12,7 @@ export function orderDraft(kind, sample = false) {
 }
 
 export function localTarget(target) {
-  return typeof target === 'string' && /^#(record\/[\w-]+|backup|operations)$/.test(target) ? target : null
+  return typeof target === 'string' && /^#(record\/[\w-]+|backup|operations|sync)$/.test(target) ? target : null
 }
 
 export function canSwitch(identity) {
