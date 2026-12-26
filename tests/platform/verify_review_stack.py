@@ -13,7 +13,7 @@ from verify_period_stack import check, load_period, plan
 from verify_running_stack import wait_for_health
 
 
-def exercise(login):
+def exercise(login, *, inspect_first=None):
     user, peer = login("finance"), login("finance")
     load_period(user)
     first = plan(user)
@@ -21,6 +21,8 @@ def exercise(login):
     check(t1, corrected=False)
     review = f"periods/{t1['id']}/review"
     ref = t1["settlement"]["differences"][0]["refs"][1]
+    if inspect_first:
+        inspect_first(user, t1, ref)
     query = dict(shop="US-01", revision=0)
     claim = dict(query, action="claim", ref=ref)
     call(login("viewer"), review, claim, (403,))

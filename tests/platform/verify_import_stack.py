@@ -17,8 +17,8 @@ from threading import Barrier
 from verify_record_stack import call
 from verify_running_stack import Client, wait_for_health
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from apps.platform.imports.samples import sample_file
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "apps" / "platform"))
+from imports.samples import sample_file
 
 
 def source(kind, fmt="csv", *, changed=False, rename=""):

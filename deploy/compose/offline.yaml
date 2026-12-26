@@ -1,0 +1,4 @@
+# 仅用于 M1 验收。监控网本身已隔离，验收客户端经容器内回环地址访问应用。
+networks:
+  platform:
+    internal: true
