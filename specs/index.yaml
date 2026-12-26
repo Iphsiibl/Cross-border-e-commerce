@@ -743,7 +743,7 @@ tasks:
       M1 口径定稿（2026-12-26）：业务工作区的编号、显示名、站点、时区、币种与来源标注一律取本机显式配置（管理员显式提供或由 Compose 环境变量传入），缺任一必需取值时拒绝创建且不写入任何业务事实，演示工作区不受影响（Q-231）；「仅监听本机回环地址」按宿主机端口只发布到 127.0.0.1、应用只接受回环 Host、外部主机地址连接不成立三条同时成立判定，容器内进程监听 0.0.0.0 不算违规，ACC-520 与 ACC-526 按这三条举证且拒绝方向不放宽（Q-233）。
   T-602:
     title: 交付工作区隔离与跨工作区访问被拒
-    status: IN_REVIEW
+    status: DONE
     accepts: [ACC-527, ACC-528, ACC-529, ACC-530, ACC-531, ACC-532, ACC-533, ACC-534]
     depends_on: [T-601]
     write_scope:
@@ -757,6 +757,11 @@ tasks:
       - apps/platform/requirements-dev.lock.txt
       - tests/platform
     questions: [Q-013, Q-027, Q-038, Q-045, Q-049]
+    evidence: |-
+      2026-12-26 T-602 候选 f296273 由协调者直接复核通过，以 --no-ff 合入本地 main，合并提交 b5b8bce。项目方授权由协调者直接复核结案，用户到 M1 完成后统一复核。
+      ACC-527 管理员按本机显式配置建立业务工作区，缺配置时 400 workspace_not_configured 且不写入业务事实，演示工作区不变；创建者自动成为该工作区管理员成员；平台无工作区切换入口。ACC-528、ACC-529 两个方向的跨工作区读取（店铺、店铺详情、工作区路径、仓库、账号、汇总、工作区详情）一律 403 workspace_scope_mismatch，响应只含 code 与 detail，不含店铺编号、工作区名、账号标识与汇总数，不建立新会话，日志不含口令与凭据。ACC-530 查询参数、URL 路径、请求头、请求体四种载体显式指定他人工作区均 403，不存在或已失效的编号同样 403，不回退为全量读取。ACC-531 两工作区店铺计数各为 1，账号计数与列表同集合，停用账号不计入，被拒请求不返回计数。ACC-532 构造切换到演示身份的请求 403 且不建立目标身份会话。ACC-533 未登录、已退出、错口令访问全部 401 且不产生业务写入。ACC-534 两工作区查看者并发读同一路径互不交叉；并发创建业务工作区与并发创建同一账号标识均只留一条记录，第二个请求 409。
+      验证：先失败证据为实现前 7 failed、21 errors（POST /api/workspaces 404）。python -m pytest -q tests/platform 172 项、合入后 python -m pytest -q 全仓 3768 项通过、1 项跳过（主目录未构建前端时构建产物断言），python scripts/plan.py check 通过。
+      未验项与观察：记录资源的拒绝断言由 T-605 承接；本任务未做 Compose 实机断网复跑，离网断言随 tests/platform/test_acc526_offline.py 通过；并发用例在 SQLite 上运行，PostgreSQL 下由后续实机验收确认；同一类型只保留一个工作区（Workspace.kind 唯一约束），允许多个业务工作区需改迁移并调整 ACC-534 口径。
     tests:
       - tests/platform/test_acc527_workspace_creation.py
       - tests/platform/test_acc528_cross_workspace_denied.py
