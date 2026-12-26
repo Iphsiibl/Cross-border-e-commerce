@@ -102,3 +102,17 @@ def test_611_anonymous_trends_and_only_verified_candidates():
         assert.ok(candidate({status:'delivered',citations:[{id:1,version:1}]}))
         assert.ok(!candidate({status:'purged',citations:[{id:1,version:1}]}))
     """)
+
+
+def test_609_replay_does_not_select_an_unrelated_later_ticket():
+    check_js("""
+        import { receivedTicket } from './care.js'
+        assert.equal(receivedTicket([1,2],[{id:2},{id:1}]),null)
+        assert.equal(receivedTicket([1],[{id:2},{id:1}]),2)
+        assert.equal(receivedTicket([],[{id:1}]),1)
+        assert.equal(receivedTicket([],[{id:1},{id:2}]),null)
+    """)
+    view = (WEB / 'views/CareView.vue').read_text(encoding='utf8')
+    assert 'receivedTicket(' in view
+    assert 'r.verified' in (WEB / 'views/CareTicket.vue').read_text(encoding='utf8')
+    assert 'metrics[key]?.currency' in (WEB / 'views/CareReturns.vue').read_text(encoding='utf8')

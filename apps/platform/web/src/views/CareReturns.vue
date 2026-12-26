@@ -43,7 +43,7 @@ function submit() {
     <div class="c-scroll"><table>
       <thead><tr><th>指标</th><th>数值</th><th>事实来源</th><th>不代表</th><th>说明</th></tr></thead>
       <tbody><tr v-for="(name,key) in indicators" :key="key">
-        <td>{{ name }}</td><td><b>{{ book.state.metrics[key]?.value ?? '未知' }}</b></td>
+        <td>{{ name }}</td><td><b>{{ book.state.metrics[key]?.value ?? '未知' }} {{ book.state.metrics[key]?.currency }}</b></td>
         <td>{{ book.state.metrics[key]?.source_fact }}</td><td>{{ book.state.metrics[key]?.not_representing }}</td>
         <td>{{ book.state.metrics[key]?.note }}</td>
       </tr></tbody>

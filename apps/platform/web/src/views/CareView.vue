@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { deliveries, pages, permitted, status, tabsFor } from '../care'
+import { deliveries, pages, permitted, receivedTicket, status, tabsFor } from '../care'
 import CareCustomer from './CareCustomer.vue'
 import CareKnowledge from './CareKnowledge.vue'
 import CareControls from './CareControls.vue'
@@ -11,6 +11,7 @@ const props = defineProps({ book:{type:Object, required:true}, busy:Boolean })
 const emit = defineEmits(['act'])
 const tab = ref('')
 const selected = ref(null)
+const repeated = ref(false)
 const tabs = computed(()=>tabsFor(props.book))
 const scope = computed(()=>JSON.stringify([props.book.shop,props.book.demo,props.book.actor,props.book.username,props.book.roles]))
 const tickets = computed(()=>props.book.state.tickets || [])
@@ -20,6 +21,7 @@ const active = computed(()=>queue.value.find(t=>t.id===selected.value))
 const messages = computed(()=>new Map((props.book.state.messages || []).map(m=>[m.ticket_id,m])))
 
 function visit(page) {
+  repeated.value=false
   tab.value=page
   if (page==='safety' && urgent.value.length) selected.value=urgent.value.at(-1).id
   else if (!active.value) selected.value=queue.value[0]?.id
@@ -28,10 +30,16 @@ watch(scope,()=>{
   selected.value=null
   visit(tabs.value[0])
 },{immediate:true})
-watch(()=>props.book.revision,()=>{
+watch([()=>props.book.revision,scope,()=>tickets.value.map(t=>t.id)],([revision,current],[previous,prior,ids])=>{
+  if (current!==prior || revision===previous) return
   const event = props.book.events.find(e=>e.revision===props.book.revision)
   if (event?.action==='receive' && event.username===props.book.username && tab.value==='customer') {
-    selected.value=tickets.value.at(-1)?.id
+    const id=receivedTicket(ids,tickets.value)
+    if (id===null) {
+      repeated.value=true
+      return
+    }
+    selected.value=id
     visit('tickets')
   } else if (!active.value) selected.value=queue.value[0]?.id
 })
@@ -54,6 +62,7 @@ function send(action,data) {
                 :disabled="busy" @click="visit(page)">{{ pages[page] }}</button>
       </nav>
       <p class="muted">仅使用合成工单和模拟回执。不会联系顾客、执行退款、变更库存或停售。请勿输入真实客户资料。</p>
+      <p v-if="repeated" class="c-note" role="status">未新增工单，请到工单队列核对原来信与回执。</p>
       <label v-if="['tickets','returns','safety'].includes(tab) && queue.length">选择工单
         <select v-model="selected" :disabled="busy">
           <option v-for="t in queue" :key="t.id" :value="t.id">

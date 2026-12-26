@@ -61,8 +61,10 @@ function act() {
     </p>
     <p class="muted">此处仅展示脱敏摘要和引用版本。原文、译文与引用片段由获授权的管理员抽查。</p>
     <div class="c-scroll" v-if="message.receipts?.length"><table>
-      <thead><tr><th>模拟回执</th><th>时间</th></tr></thead>
-      <tbody><tr v-for="(r,i) in message.receipts" :key="i"><td>{{ outcomes[r.outcome] || r.outcome }}</td><td>{{ r.time }}</td></tr></tbody>
+      <thead><tr><th>途径</th><th>模拟回执</th><th>时间</th></tr></thead>
+      <tbody><tr v-for="(r,i) in message.receipts" :key="i">
+        <td>{{ r.verified ? '查证' : '模拟发送' }}</td><td>{{ outcomes[r.outcome] || r.outcome }}</td><td>{{ r.time }}</td>
+      </tr></tbody>
     </table></div>
     <fieldset v-if="options.length" :disabled="busy">
       <div class="c-line">
