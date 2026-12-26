@@ -7,6 +7,7 @@ import QualityIssues from './QualityIssues.vue'
 import PeriodProfit from './PeriodProfit.vue'
 import PeriodSettlement from './PeriodSettlement.vue'
 import PeriodSources from './PeriodSources.vue'
+import PeriodReview from './PeriodReview.vue'
 
 const props = defineProps({ shop: String, identity: Object })
 defineEmits(['close'])
@@ -17,12 +18,16 @@ const actions = periodActions(state, api, props.identity, props.shop)
 const overview = computed(() => state.overview)
 const snapshot = computed(() => state.snapshot)
 const versionTime = computed(() => overview.value?.versions.find(item => item.version === state.version)?.time)
-const tabs = ['订单利润', '结算明细', '原文件行']
+const tabs = ['订单利润', '结算明细', '原文件行', '复核与锁定', '退款与分摊', '历史与导出']
 const tab = ref(tabs[0])
 const busy = computed(() => !!state.pending)
 const batches = computed(() => new Set(snapshot.value.rows.map(row => row.batch_id)).size)
 watch(period, actions.clear, { flush: 'sync' })
 watch(snapshot, () => { tab.value = tabs[0] })
+function denied(message) {
+  actions.clear()
+  state.error = message
+}
 onMounted(() => { if (period.value) actions.load(period.value) })
 onBeforeUnmount(actions.clear)
 </script>
@@ -91,10 +96,12 @@ onBeforeUnmount(actions.clear)
       </nav>
       <PeriodProfit v-if="tab === tabs[0]" :snapshot="snapshot" />
       <PeriodSettlement v-else-if="tab === tabs[1]" :snapshot="snapshot" />
-      <section v-else class="surface">
+      <section v-else-if="tab === tabs[2]" class="surface">
         <h2>原文件行 · {{ snapshot.rows.length }} 条</h2>
         <PeriodSources :rows="snapshot.rows" />
       </section>
+      <PeriodReview v-else :key="snapshot.id" :identity="identity" :snapshot="snapshot"
+        :history="overview.snapshots" :tab="tab" @denied="denied" />
     </template>
   </section>
 </template>

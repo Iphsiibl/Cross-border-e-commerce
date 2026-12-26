@@ -51,6 +51,15 @@ export const api = {
   periods: (shop, period) => request('/api/periods?' + query({ shop, period })),
   runPeriod: body => request('/api/periods', { method: 'POST', body }),
   periodSnapshot: (shop, id) => request('/api/periods/' + encodeURIComponent(id) + '?' + query({ shop })),
+  periodReview: (id, shop) => request('/api/periods/' + encodeURIComponent(id) + '/review?' + query({ shop })),
+  updateReview: (id, body) => request('/api/periods/' + encodeURIComponent(id) + '/review', { method: 'POST', body }),
+  async exportPeriod(id, shop, fmt, sheet) {
+    const params = query({ shop, fmt, sheet: fmt === 'csv' ? sheet : null })
+    const response = await fetch('/api/periods/' + encodeURIComponent(id) + '/export?' + params,
+      { credentials: 'same-origin' })
+    const { ok, status } = response
+    return { ok, status, data: ok ? await response.blob() : await response.json() }
+  },
   syncJobs: () => request('/api/sync/jobs'),
   syncPreview: body => request('/api/sync/preview', { method: 'POST', body }),
   syncSubmit: body => request('/api/sync/jobs', { method: 'POST', body }),
